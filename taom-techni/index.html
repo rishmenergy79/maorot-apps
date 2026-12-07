@@ -2212,7 +2212,26 @@ function orderByProximity(sites, start) {
     }
     return out;
 }
+// כיוון הסיור: "me" — מהמיקום הנוכחי; "north" / "south" — פותחים באתר הקיצוני ומשם לפי קרבה
+function orderTour(sites, me, mode) {
+    if (mode === "north" || mode === "south") {
+        if (!sites.length)
+            return [];
+        const first = sites.reduce((a, b) => (mode === "north" ? (b.lat > a.lat ? b : a) : (b.lat < a.lat ? b : a)));
+        const rest = orderByProximity(sites.filter((s) => s !== first), first);
+        return [{ ...first, leg: 0 }, ...rest];
+    }
+    return orderByProximity(sites, me);
+}
+const TOUR_MODE_KEY = "taom_tour_mode";
+const TOUR_STEP_KEY = "taom_tour_step";
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { } };
 function TourMapScreen({ userId, onEdit, onBack }) {
+    const [mode, setModeRaw] = useState(() => lsGet(TOUR_MODE_KEY, "me"));
+    const [step, setStepRaw] = useState(() => Number(lsGet(TOUR_STEP_KEY, "0")) || 0);
+    const setMode = (m) => { setModeRaw(m); lsSet(TOUR_MODE_KEY, m); setStepRaw(0); lsSet(TOUR_STEP_KEY, 0); };
+    const setStep = (n) => { setStepRaw(n); lsSet(TOUR_STEP_KEY, n); };
     const [rows, setRows] = useState(null);
     const [error, setError] = useState("");
     const [me, setMe] = useState(null);
@@ -2262,7 +2281,29 @@ function TourMapScreen({ userId, onEdit, onBack }) {
         approx: !!(r.customer || {}).geoApprox,
     }));
     const withoutPoint = (rows || []).filter((r) => (r.customer || {}).lat == null || (r.customer || {}).lng == null);
-    const route = useMemo(() => orderByProximity(withPoint, me), [rows, me]);
+    const route = useMemo(() => orderTour(withPoint, me, mode), [rows, me, mode]);
+    const fromMe = mode === "me" && !!me;
+    const curStep = Math.min(step, route.length);
+    const wazeHref = (s) => `https://waze.com/ul?ll=${s.lat},${s.lng}&navigate=yes`;
+    // Waze לא מקבל כמה עצירות בקישור אחד — לכן ניווט עצירה-אחר-עצירה לפי הסדר.
+    const goNextInWaze = () => {
+        const s = route[curStep];
+        if (!s)
+            return;
+        setStep(curStep + 1);
+        window.open(wazeHref(s), "_blank", "noopener");
+    };
+    // Google Maps כן מקבל מסלול מלא (עד 9 עצירות ביניים)
+    const gmapsHref = (() => {
+        const pts = route.slice(curStep, curStep + 10);
+        if (!pts.length)
+            return "";
+        const ll = (p) => `${p.lat},${p.lng}`;
+        const dest = pts[pts.length - 1];
+        const mids = pts.slice(0, -1).map(ll).join("|");
+        return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + ll(dest) +
+            (mids ? "&waypoints=" + encodeURIComponent(mids) : "");
+    })();
     const totalKm = route.reduce((s, x) => s + (x.leg || 0), 0);
     // שמירת נקודה שנעצה ידנית על המפה, בתוך נתוני התיאום
     const savePin = async (rowId, lat, lng, approx) => {
@@ -2398,14 +2439,14 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 }),
             }).bindPopup("המיקום שלי").addTo(layer);
         }
-        const line = me ? [[me.lat, me.lng], ...pts] : pts;
+        const line = fromMe ? [[me.lat, me.lng], ...pts] : pts;
         if (line.length > 1) {
             window.L.polyline(line, { color: COLORS.amber, weight: 4, opacity: 0.9, dashArray: "8 6" }).addTo(layer);
         }
         if (line.length > 0) {
             map.fitBounds(window.L.latLngBounds(line), { padding: [38, 38], maxZoom: 14 });
         }
-    }, [route, me, hoverId]);
+    }, [route, me, hoverId, fromMe]);
     const card = {
         background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 12,
         padding: "9px 11px", display: "flex", alignItems: "center", gap: 9, minWidth: 0,
@@ -2422,11 +2463,22 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 React.createElement("span", { style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 999, padding: "5px 11px", fontSize: 12, color: "#5B6B7A" } },
                     "\u05D0\u05EA\u05E8\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4: ",
                     React.createElement("b", { style: { color: COLORS.ink } }, route.length)),
-                route.length > 0 && me && (React.createElement("span", { style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 999, padding: "5px 11px", fontSize: 12, color: "#5B6B7A" } },
+                route.length > 0 && (fromMe || mode !== "me") && (React.createElement("span", { style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 999, padding: "5px 11px", fontSize: 12, color: "#5B6B7A" } },
                     "\u05DE\u05E8\u05D7\u05E7 \u05D0\u05D5\u05D5\u05D9\u05E8\u05D9 \u05DE\u05E6\u05D8\u05D1\u05E8: ",
                     React.createElement("b", { style: { color: COLORS.ink } }, kmText(totalKm)),
                     " \u05E7\u05F4\u05DE")),
-                !me && (React.createElement("span", { style: { background: "#FFF7E6", border: `1px solid ${COLORS.amber}`, borderRadius: 999, padding: "5px 11px", fontSize: 12, color: COLORS.slate } }, "\u05D1\u05DC\u05D9 \u05DE\u05D9\u05E7\u05D5\u05DD \u05E0\u05D5\u05DB\u05D7\u05D9 \u2014 \u05D4\u05E1\u05D3\u05E8 \u05DE\u05EA\u05D7\u05D9\u05DC \u05DE\u05D4\u05D0\u05EA\u05E8 \u05D4\u05E8\u05D0\u05E9\u05D5\u05DF"))),
+                mode === "me" && !me && (React.createElement("span", { style: { background: "#FFF7E6", border: `1px solid ${COLORS.amber}`, borderRadius: 999, padding: "5px 11px", fontSize: 12, color: COLORS.slate } }, "\u05D1\u05DC\u05D9 \u05DE\u05D9\u05E7\u05D5\u05DD \u05E0\u05D5\u05DB\u05D7\u05D9 \u2014 \u05D4\u05E1\u05D3\u05E8 \u05DE\u05EA\u05D7\u05D9\u05DC \u05DE\u05D4\u05D0\u05EA\u05E8 \u05D4\u05E8\u05D0\u05E9\u05D5\u05DF"))),
+            route.length > 0 && (React.createElement("div", { style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 12, padding: "9px 11px", marginBottom: 10, display: "flex", flexDirection: "column", gap: 8 } },
+                React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+                    React.createElement("span", { style: { fontSize: 12.5, fontWeight: 700, color: COLORS.ink } }, "כיוון הסיור:"),
+                    [["me", "📍 מהמיקום שלי"], ["north", "⬆ מצפון לדרום"], ["south", "⬇ מדרום לצפון"]].map(([k, label]) => (React.createElement("button", { key: k, onClick: () => setMode(k), style: { borderRadius: 999, padding: "6px 12px", fontSize: 12.5, fontFamily: "inherit", fontWeight: 700, cursor: "pointer", border: `1.5px solid ${mode === k ? MAP_PIN_BLUE : COLORS.line}`, background: mode === k ? MAP_PIN_BLUE : "#fff", color: mode === k ? "#fff" : COLORS.ink } }, label)))),
+                React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+                    curStep < route.length ? (React.createElement("button", { onClick: goNextInWaze, style: { flex: "1 1 auto", background: "#33CCFF", color: "#06303D", border: "none", borderRadius: 9, padding: "9px 12px", fontSize: 13.5, fontWeight: 800, fontFamily: "inherit", cursor: "pointer", textAlign: "right" } },
+                        curStep === 0 ? "▶ התחל סיור ב-Waze — " : "▶ הבא ב-Waze — ",
+                        `${curStep + 1}/${route.length} `, route[curStep].name)) : (React.createElement("span", { style: { flex: "1 1 auto", fontSize: 13, fontWeight: 700, color: COLORS.green } }, "✓ הסיור הושלם")),
+                    curStep > 0 && (React.createElement("button", { onClick: () => setStep(0), style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "8px 11px", fontSize: 12.5, fontFamily: "inherit", cursor: "pointer" } }, "↺ מההתחלה")),
+                    gmapsHref && (React.createElement("a", { href: gmapsHref, target: "_blank", rel: "noopener noreferrer", style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "8px 11px", fontSize: 12.5, fontWeight: 700, color: COLORS.ink, textDecoration: "none" } }, "מסלול מלא ב-Google Maps"))),
+                React.createElement("div", { style: { fontSize: 11.5, color: "#7C8A97", lineHeight: 1.5 } }, "Waze מנווט ליעד אחד בכל פעם: בסיום כל ביקור חוזרים לכאן ולוחצים \"הבא\". ההתקדמות נשמרת במכשיר."))),
             pinning && (React.createElement("div", { style: { background: "#FFF7E6", border: `1px solid ${COLORS.amber}`, borderRadius: 10, padding: "9px 11px", marginBottom: 8, fontSize: 13, lineHeight: 1.6 } }, saving ? "שומר…" : React.createElement(React.Fragment, null,
                 "\u05D4\u05E7\u05D9\u05E9\u05D5 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05E7\u05D1\u05D5\u05E2 \u05D0\u05EA \u05DE\u05D9\u05E7\u05D5\u05DD ",
                 React.createElement("b", null, (pinning.customer || {}).name || "התיאום"),
@@ -2438,7 +2490,7 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 React.createElement("br", null),
                 "\u05D4\u05E8\u05E9\u05D9\u05DE\u05D4 \u05DC\u05DE\u05D8\u05D4 \u05DE\u05E1\u05D5\u05D3\u05E8\u05EA \u05DC\u05E4\u05D9 \u05E1\u05D3\u05E8 \u05D4\u05D1\u05D9\u05E7\u05D5\u05E8, \u05D5\u05D4\u05E0\u05D9\u05D5\u05D5\u05D8 \u05D1-Waze \u05E2\u05D5\u05D1\u05D3 \u05DB\u05E8\u05D2\u05D9\u05DC.")) : (React.createElement("div", { ref: mapEl, style: { width: "100%", height: 340, borderRadius: 12, border: `1px solid ${COLORS.line}`, overflow: "hidden", marginBottom: 10, zIndex: 0 } })),
             route.length === 0 && withoutPoint.length === 0 && (React.createElement("p", { style: { fontSize: 13.5, color: "#5B6B7A" } }, "\u05D0\u05D9\u05DF \u05DB\u05E8\u05D2\u05E2 \u05EA\u05D9\u05D0\u05D5\u05DE\u05D9\u05DD \u05D1\u05DE\u05E6\u05D1 \u05E2\u05E8\u05D9\u05DB\u05D4.")),
-            React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, route.map((s, i) => (React.createElement("div", { key: s.id, style: { ...card, borderColor: hoverId === s.id ? COLORS.amber : COLORS.line }, onMouseEnter: () => setHoverId(s.id), onMouseLeave: () => setHoverId(null), onClick: () => setHoverId(s.id) },
+            React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, route.map((s, i) => (React.createElement("div", { key: s.id, style: { ...card, borderColor: hoverId === s.id ? COLORS.amber : (i === curStep ? "#33CCFF" : COLORS.line), opacity: i < curStep ? 0.5 : 1 }, onMouseEnter: () => setHoverId(s.id), onMouseLeave: () => setHoverId(null), onClick: () => setHoverId(s.id) },
                 React.createElement("span", { style: { flex: "0 0 auto", width: 24, height: 24, borderRadius: 12, background: MAP_PIN_BLUE, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 800 } }, i + 1),
                 React.createElement("span", { style: { flex: 1, minWidth: 0 } },
                     React.createElement("span", { style: { display: "block", fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, s.name),
@@ -2447,10 +2499,10 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                         s.ord && s.address ? " · " : "",
                         s.address)),
                 s.approx && (React.createElement("span", { title: "\u05DE\u05D9\u05E7\u05D5\u05DD \u05DE\u05E9\u05D5\u05E2\u05E8 \u05DC\u05E4\u05D9 \u05D4\u05D9\u05D9\u05E9\u05D5\u05D1", style: { flex: "0 0 auto", fontSize: 10.5, color: "#5B6B7A", background: "#EEF2F6", border: `1px solid ${COLORS.line}`, borderRadius: 999, padding: "2px 7px" } }, "~\u05D9\u05D9\u05E9\u05D5\u05D1")),
-                (me || i > 0) && (React.createElement("span", { style: { flex: "0 0 auto", fontSize: 12, fontWeight: 700, color: "#7C8A97" } },
+                (fromMe || i > 0) && (React.createElement("span", { style: { flex: "0 0 auto", fontSize: 12, fontWeight: 700, color: "#7C8A97" } },
                     kmText(s.leg),
                     " \u05E7\u05F4\u05DE")),
-                React.createElement("a", { href: `https://waze.com/ul?ll=${s.lat},${s.lng}&navigate=yes`, target: "_blank", rel: "noopener noreferrer", onClick: (e) => e.stopPropagation(), style: { flex: "0 0 auto", background: "#33CCFF", color: "#06303D", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 800, textDecoration: "none" } }, "Waze"),
+                React.createElement("a", { href: wazeHref(s), target: "_blank", rel: "noopener noreferrer", onClick: (e) => { e.stopPropagation(); setStep(i + 1); }, style: { flex: "0 0 auto", background: "#33CCFF", color: "#06303D", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 800, textDecoration: "none" } }, "Waze"),
                 React.createElement("button", { onClick: (e) => { e.stopPropagation(); onEdit(s.id); }, style: { flex: "0 0 auto", background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8, padding: "6px 10px", fontSize: 12, fontFamily: "inherit" } }, "\u05E4\u05EA\u05D7"))))),
             withoutPoint.length > 0 && (React.createElement("div", { style: { marginTop: 14 } },
                 React.createElement("div", { style: { fontSize: 12.5, color: "#7C8A97", fontWeight: 700, marginBottom: 6 } },
