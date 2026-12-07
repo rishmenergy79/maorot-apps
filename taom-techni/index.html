@@ -2225,6 +2225,7 @@ function orderTour(sites, me, mode) {
 }
 const TOUR_MODE_KEY = "taom_tour_mode";
 const TOUR_STEP_KEY = "taom_tour_step";
+const TOUR_PICK_KEY = "taom_tour_picked";
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { } };
 function TourMapScreen({ userId, onEdit, onBack }) {
@@ -2232,6 +2233,15 @@ function TourMapScreen({ userId, onEdit, onBack }) {
     const [step, setStepRaw] = useState(() => Number(lsGet(TOUR_STEP_KEY, "0")) || 0);
     const setMode = (m) => { setModeRaw(m); lsSet(TOUR_MODE_KEY, m); setStepRaw(0); lsSet(TOUR_STEP_KEY, 0); };
     const setStep = (n) => { setStepRaw(n); lsSet(TOUR_STEP_KEY, n); };
+    // בחירת נקודות לסיור: רשימה ריקה = כל התיאומים במסלול
+    const [picked, setPickedRaw] = useState(() => { try { const v = JSON.parse(lsGet(TOUR_PICK_KEY, "[]")); return Array.isArray(v) ? v : []; } catch (e) { return []; } });
+    const [picking, setPicking] = useState(false);
+    const setPicked = (arr) => { setPickedRaw(arr); lsSet(TOUR_PICK_KEY, JSON.stringify(arr)); setStep(0); };
+    const togglePick = (id) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+    const toggleRef = useRef(null);
+    toggleRef.current = togglePick;
+    const pickingRef = useRef(false);
+    pickingRef.current = picking;
     const [rows, setRows] = useState(null);
     const [error, setError] = useState("");
     const [me, setMe] = useState(null);
@@ -2281,7 +2291,12 @@ function TourMapScreen({ userId, onEdit, onBack }) {
         approx: !!(r.customer || {}).geoApprox,
     }));
     const withoutPoint = (rows || []).filter((r) => (r.customer || {}).lat == null || (r.customer || {}).lng == null);
-    const route = useMemo(() => orderTour(withPoint, me, mode), [rows, me, mode]);
+    const pickedSet = new Set(picked);
+    const pickedHere = withPoint.filter((s) => pickedSet.has(s.id));
+    const usePick = pickedHere.length > 0;
+    const route = useMemo(() => orderTour(usePick ? pickedHere : withPoint, me, mode), [rows, me, mode, picked]);
+    const offRoute = usePick ? withPoint.filter((s) => !pickedSet.has(s.id)) : [];
+    const pickList = withPoint.slice().sort((a, b) => b.lat - a.lat); // מצפון לדרום, לנוחות הסימון
     const fromMe = mode === "me" && !!me;
     const curStep = Math.min(step, route.length);
     const wazeHref = (s) => `https://waze.com/ul?ll=${s.lat},${s.lng}&navigate=yes`;
@@ -2399,7 +2414,8 @@ function TourMapScreen({ userId, onEdit, onBack }) {
         const pts = [];
         // כמה תיאומים באותו יישוב יושבים על אותה נקודה — מפזרים אותם מעט כדי שכולם ייראו
         const seen = new Map();
-        route.forEach((s, i) => {
+        const drawList = picking ? pickList : route;
+        drawList.forEach((s, i) => {
             const key = s.lat.toFixed(5) + "," + s.lng.toFixed(5);
             const k = seen.get(key) || 0;
             seen.set(key, k + 1);
@@ -2412,14 +2428,20 @@ function TourMapScreen({ userId, onEdit, onBack }) {
             const icon = window.L.divIcon({
                 className: "",
                 html: '<div style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;' +
-                    "background:" + (s.approx ? "#8CA3B8" : MAP_PIN_BLUE) + ";color:#fff;" +
+                    "background:" + (picking ? (pickedSet.has(s.id) ? MAP_PIN_BLUE : "#B8C4CF") : (s.approx ? "#8CA3B8" : MAP_PIN_BLUE)) + ";color:#fff;" +
                     "border:2.5px " + (s.approx ? "dashed" : "solid") + " #fff;box-shadow:0 1px 5px rgba(0,0,0,.45);" +
                     'display:flex;align-items:center;justify-content:center;font:800 ' + (big ? 14 : 12) + 'px Heebo,sans-serif">' +
-                    (i + 1) + "</div>",
+                    (picking ? (pickedSet.has(s.id) ? "✓" : "") : (i + 1)) + "</div>",
                 iconSize: [size, size],
                 iconAnchor: [size / 2, size / 2],
             });
-            window.L.marker([lat, lng], { icon })
+            const mk = window.L.marker([lat, lng], { icon });
+            if (picking) {
+                mk.bindTooltip(s.name, { direction: "top" });
+                mk.on("click", () => toggleRef.current && toggleRef.current(s.id));
+                mk.addTo(layer);
+            }
+            if (!picking) mk
                 .bindPopup('<div style="direction:rtl;font-family:Heebo,sans-serif;font-size:13px">' +
                 "<b>" + (i + 1) + ". " + s.name + "</b><br/>" +
                 (s.ord ? "הזמנה " + s.ord + "<br/>" : "") +
@@ -2429,6 +2451,11 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 .addTo(layer);
             pts.push([lat, lng]);
         });
+        if (!picking)
+            offRoute.forEach((s) => {
+                window.L.circleMarker([s.lat, s.lng], { radius: 5, color: "#fff", weight: 1.5, fillColor: "#9AA8B5", fillOpacity: 0.9 })
+                    .bindTooltip(s.name + " — לא בסיור", { direction: "top" }).addTo(layer);
+            });
         if (me) {
             window.L.marker([me.lat, me.lng], {
                 icon: window.L.divIcon({
@@ -2439,14 +2466,17 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 }),
             }).bindPopup("המיקום שלי").addTo(layer);
         }
-        const line = fromMe ? [[me.lat, me.lng], ...pts] : pts;
+        const line = picking ? [] : (fromMe ? [[me.lat, me.lng], ...pts] : pts);
+        const fitPts = picking ? pts : line;
         if (line.length > 1) {
             window.L.polyline(line, { color: COLORS.amber, weight: 4, opacity: 0.9, dashArray: "8 6" }).addTo(layer);
         }
-        if (line.length > 0) {
-            map.fitBounds(window.L.latLngBounds(line), { padding: [38, 38], maxZoom: 14 });
+        if (fitPts.length > 0 && !(picking && pickingRef.fitted)) {
+            if (picking) pickingRef.fitted = true;
+            map.fitBounds(window.L.latLngBounds(fitPts), { padding: [38, 38], maxZoom: 14 });
         }
-    }, [route, me, hoverId, fromMe]);
+    }, [route, me, hoverId, fromMe, picking, picked]);
+    const tourBtn = { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "7px 11px", fontSize: 12.5, fontFamily: "inherit", cursor: "pointer", color: COLORS.ink };
     const card = {
         background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 12,
         padding: "9px 11px", display: "flex", alignItems: "center", gap: 9, minWidth: 0,
@@ -2468,7 +2498,16 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                     React.createElement("b", { style: { color: COLORS.ink } }, kmText(totalKm)),
                     " \u05E7\u05F4\u05DE")),
                 mode === "me" && !me && (React.createElement("span", { style: { background: "#FFF7E6", border: `1px solid ${COLORS.amber}`, borderRadius: 999, padding: "5px 11px", fontSize: 12, color: COLORS.slate } }, "\u05D1\u05DC\u05D9 \u05DE\u05D9\u05E7\u05D5\u05DD \u05E0\u05D5\u05DB\u05D7\u05D9 \u2014 \u05D4\u05E1\u05D3\u05E8 \u05DE\u05EA\u05D7\u05D9\u05DC \u05DE\u05D4\u05D0\u05EA\u05E8 \u05D4\u05E8\u05D0\u05E9\u05D5\u05DF"))),
-            route.length > 0 && (React.createElement("div", { style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 12, padding: "9px 11px", marginBottom: 10, display: "flex", flexDirection: "column", gap: 8 } },
+            withPoint.length > 0 && (React.createElement("div", { style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 12, padding: "9px 11px", marginBottom: 10, display: "flex", flexDirection: "column", gap: 8 } },
+                React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } }, picking ? (React.createElement(React.Fragment, null,
+                    React.createElement("span", { style: { flex: "1 1 auto", fontSize: 12.5, fontWeight: 700, color: COLORS.ink } }, `סמנו נקודות במפה או ברשימה · נבחרו ${pickedHere.length}`),
+                    React.createElement("button", { onClick: () => setPicked(pickedHere.length === withPoint.length ? [] : withPoint.map((x) => x.id)), style: tourBtn }, pickedHere.length === withPoint.length ? "נקה הכל" : "בחר הכל"),
+                    React.createElement("button", { onClick: () => setPicking(false), style: { ...tourBtn, background: COLORS.green, borderColor: COLORS.green, color: "#fff", fontWeight: 800 } }, pickedHere.length ? `✓ צור מסלול (${pickedHere.length})` : "✓ סיום — כל הנקודות"))) : (React.createElement(React.Fragment, null,
+                    React.createElement("button", { onClick: () => { pickingRef.fitted = false; setPicking(true); }, style: { ...tourBtn, fontWeight: 800, borderColor: MAP_PIN_BLUE, color: MAP_PIN_BLUE } }, "✎ בחר נקודות לסיור"),
+                    usePick ? (React.createElement(React.Fragment, null,
+                        React.createElement("span", { style: { fontSize: 12.5, color: "#5B6B7A" } }, "בסיור: ", React.createElement("b", { style: { color: COLORS.ink } }, pickedHere.length), ` מתוך ${withPoint.length}`),
+                        React.createElement("button", { onClick: () => setPicked([]), style: tourBtn }, "הצג את כולן"))) : (React.createElement("span", { style: { fontSize: 12, color: "#7C8A97" } }, "כרגע כל הנקודות במסלול"))))),
+                !picking && route.length > 0 && React.createElement(React.Fragment, null,
                 React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
                     React.createElement("span", { style: { fontSize: 12.5, fontWeight: 700, color: COLORS.ink } }, "כיוון הסיור:"),
                     [["me", "📍 מהמיקום שלי"], ["north", "⬆ מצפון לדרום"], ["south", "⬇ מדרום לצפון"]].map(([k, label]) => (React.createElement("button", { key: k, onClick: () => setMode(k), style: { borderRadius: 999, padding: "6px 12px", fontSize: 12.5, fontFamily: "inherit", fontWeight: 700, cursor: "pointer", border: `1.5px solid ${mode === k ? MAP_PIN_BLUE : COLORS.line}`, background: mode === k ? MAP_PIN_BLUE : "#fff", color: mode === k ? "#fff" : COLORS.ink } }, label)))),
@@ -2478,7 +2517,7 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                         `${curStep + 1}/${route.length} `, route[curStep].name)) : (React.createElement("span", { style: { flex: "1 1 auto", fontSize: 13, fontWeight: 700, color: COLORS.green } }, "✓ הסיור הושלם")),
                     curStep > 0 && (React.createElement("button", { onClick: () => setStep(0), style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "8px 11px", fontSize: 12.5, fontFamily: "inherit", cursor: "pointer" } }, "↺ מההתחלה")),
                     gmapsHref && (React.createElement("a", { href: gmapsHref, target: "_blank", rel: "noopener noreferrer", style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "8px 11px", fontSize: 12.5, fontWeight: 700, color: COLORS.ink, textDecoration: "none" } }, "מסלול מלא ב-Google Maps"))),
-                React.createElement("div", { style: { fontSize: 11.5, color: "#7C8A97", lineHeight: 1.5 } }, "Waze מנווט ליעד אחד בכל פעם: בסיום כל ביקור חוזרים לכאן ולוחצים \"הבא\". ההתקדמות נשמרת במכשיר."))),
+                React.createElement("div", { style: { fontSize: 11.5, color: "#7C8A97", lineHeight: 1.5 } }, "Waze מנווט ליעד אחד בכל פעם: בסיום כל ביקור חוזרים לכאן ולוחצים \"הבא\". ההתקדמות נשמרת במכשיר.")))),
             pinning && (React.createElement("div", { style: { background: "#FFF7E6", border: `1px solid ${COLORS.amber}`, borderRadius: 10, padding: "9px 11px", marginBottom: 8, fontSize: 13, lineHeight: 1.6 } }, saving ? "שומר…" : React.createElement(React.Fragment, null,
                 "\u05D4\u05E7\u05D9\u05E9\u05D5 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05E7\u05D1\u05D5\u05E2 \u05D0\u05EA \u05DE\u05D9\u05E7\u05D5\u05DD ",
                 React.createElement("b", null, (pinning.customer || {}).name || "התיאום"),
@@ -2490,7 +2529,15 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 React.createElement("br", null),
                 "\u05D4\u05E8\u05E9\u05D9\u05DE\u05D4 \u05DC\u05DE\u05D8\u05D4 \u05DE\u05E1\u05D5\u05D3\u05E8\u05EA \u05DC\u05E4\u05D9 \u05E1\u05D3\u05E8 \u05D4\u05D1\u05D9\u05E7\u05D5\u05E8, \u05D5\u05D4\u05E0\u05D9\u05D5\u05D5\u05D8 \u05D1-Waze \u05E2\u05D5\u05D1\u05D3 \u05DB\u05E8\u05D2\u05D9\u05DC.")) : (React.createElement("div", { ref: mapEl, style: { width: "100%", height: 340, borderRadius: 12, border: `1px solid ${COLORS.line}`, overflow: "hidden", marginBottom: 10, zIndex: 0 } })),
             route.length === 0 && withoutPoint.length === 0 && (React.createElement("p", { style: { fontSize: 13.5, color: "#5B6B7A" } }, "\u05D0\u05D9\u05DF \u05DB\u05E8\u05D2\u05E2 \u05EA\u05D9\u05D0\u05D5\u05DE\u05D9\u05DD \u05D1\u05DE\u05E6\u05D1 \u05E2\u05E8\u05D9\u05DB\u05D4.")),
-            React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, route.map((s, i) => (React.createElement("div", { key: s.id, style: { ...card, borderColor: hoverId === s.id ? COLORS.amber : (i === curStep ? "#33CCFF" : COLORS.line), opacity: i < curStep ? 0.5 : 1 }, onMouseEnter: () => setHoverId(s.id), onMouseLeave: () => setHoverId(null), onClick: () => setHoverId(s.id) },
+            picking && (React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, pickList.map((s) => {
+                const on = pickedSet.has(s.id);
+                return (React.createElement("label", { key: s.id, style: { ...card, cursor: "pointer", borderColor: on ? MAP_PIN_BLUE : COLORS.line, background: on ? "#EEF5FF" : "#fff" } },
+                    React.createElement("input", { type: "checkbox", checked: on, onChange: () => togglePick(s.id), style: { width: 20, height: 20, flex: "0 0 auto", accentColor: MAP_PIN_BLUE } }),
+                    React.createElement("span", { style: { flex: 1, minWidth: 0 } },
+                        React.createElement("span", { style: { display: "block", fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, s.name),
+                        React.createElement("span", { style: { display: "block", fontSize: 11.5, color: "#7C8A97", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, s.ord ? `הזמנה ${s.ord}` : "", s.ord && s.address ? " · " : "", s.address))));
+            }))),
+            !picking && React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, route.map((s, i) => (React.createElement("div", { key: s.id, style: { ...card, borderColor: hoverId === s.id ? COLORS.amber : (i === curStep ? "#33CCFF" : COLORS.line), opacity: i < curStep ? 0.5 : 1 }, onMouseEnter: () => setHoverId(s.id), onMouseLeave: () => setHoverId(null), onClick: () => setHoverId(s.id) },
                 React.createElement("span", { style: { flex: "0 0 auto", width: 24, height: 24, borderRadius: 12, background: MAP_PIN_BLUE, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 800 } }, i + 1),
                 React.createElement("span", { style: { flex: 1, minWidth: 0 } },
                     React.createElement("span", { style: { display: "block", fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, s.name),
