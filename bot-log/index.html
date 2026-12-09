@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>לוג הבוט — מאורות</title>
+<meta name="theme-color" content="#0b1524">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+:root{--bg:#060b16;--card:#0f1a2c;--line:#1d2b44;--txt:#e7edf7;--mut:#8796ad;--acc:#3ea6ff;--ok:#2fbf71;--warn:#f0a73a;--bad:#ef5b5b;--run:#9b7bff}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Rubik,Arial,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.hide{display:none!important}
+header{position:sticky;top:0;z-index:5;background:rgba(6,11,22,.96);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:10px 12px calc(8px) 12px;padding-top:max(10px,env(safe-area-inset-top))}
+.top{display:flex;align-items:center;gap:8px}
+.top h1{font-size:17px;margin:0;flex:1}
+.live{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:5px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.dot.on{background:var(--ok);box-shadow:0 0 0 0 rgba(47,191,113,.6);animation:p 2s infinite}
+@keyframes p{70%{box-shadow:0 0 0 7px rgba(47,191,113,0)}100%{box-shadow:0 0 0 0 rgba(47,191,113,0)}}
+.stats{display:flex;gap:6px;margin-top:8px;overflow-x:auto}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:5px 9px;font-size:12px;color:var(--mut);white-space:nowrap}
+.stat b{color:var(--txt);font-size:14px;margin-inline-start:3px}
+.filters{display:flex;gap:6px;margin-top:8px}
+.filters input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.filters select{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 6px;max-width:34%}
+.chips{display:flex;gap:6px;margin-top:8px;overflow-x:auto;padding-bottom:2px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 11px;font-size:13px;white-space:nowrap;cursor:pointer}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#04111f;font-weight:600}
+main{padding:10px 10px 90px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.item.new{animation:fl 1.6s}
+@keyframes fl{0%{border-color:var(--acc);background:#14294a}100%{}}
+.row1{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+.row1 .who{color:var(--txt);font-weight:600;font-size:14px}
+.row1 .sp{flex:1}
+.badge{border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600}
+.s-ok{background:rgba(47,191,113,.15);color:var(--ok)}
+.s-run{background:rgba(155,123,255,.15);color:var(--run)}
+.s-warn{background:rgba(240,167,58,.15);color:var(--warn)}
+.s-bad{background:rgba(239,91,91,.15);color:var(--bad)}
+.q{margin-top:6px;font-weight:500;white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.a{margin-top:4px;color:var(--mut);font-size:13.5px;white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{margin-top:6px;font-size:11.5px;color:var(--mut);display:flex;gap:10px;flex-wrap:wrap}
+.note-flag{color:var(--warn)}
+.empty{color:var(--mut);text-align:center;padding:40px 10px}
+#more{display:block;margin:6px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 18px}
+/* פרטים */
+#detail{position:fixed;inset:0;background:var(--bg);z-index:10;overflow-y:auto;padding:12px;padding-top:max(12px,env(safe-area-inset-top))}
+.dhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.dhead button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px}
+.dhead h2{font-size:16px;margin:0;flex:1}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.box h3{margin:0 0 6px;font-size:13px;color:var(--mut);font-weight:600}
+.box .t{white-space:pre-wrap;word-break:break-word}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13.5px}
+.kv span:nth-child(odd){color:var(--mut)}
+textarea{width:100%;min-height:90px;background:#0a1322;border:1px solid var(--line);border-radius:10px;padding:8px}
+.qn{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.save{background:var(--acc);color:#04111f;border:0;border-radius:10px;padding:8px 18px;font-weight:700;margin-top:8px}
+.copy{background:none;border:1px solid var(--line);border-radius:8px;padding:2px 8px;font-size:12px;color:var(--mut);float:left}
+/* כניסה */
+#login{max-width:360px;margin:12vh auto 0;padding:20px}
+#login h1{font-size:22px;margin:0 0 4px}
+#login p{color:var(--mut);margin:0 0 18px}
+#login input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+#login button{width:100%;background:var(--acc);color:#04111f;border:0;border-radius:12px;padding:12px;font-weight:700}
+#lerr{color:var(--bad);font-size:13px;min-height:18px;margin-top:8px}
+.out{background:none;border:1px solid var(--line);border-radius:10px;padding:5px 9px;font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+
+<section id="login" class="hide">
+  <h1>לוג הבוט</h1>
+  <p>קלאוד AI מאורות — בקשות ותשובות בזמן אמת</p>
+  <form id="lform">
+    <input id="lemail" type="email" placeholder="מייל" autocomplete="username" required>
+    <input id="lpass" type="password" placeholder="סיסמה" autocomplete="current-password" required>
+    <button type="submit">כניסה</button>
+  </form>
+  <div id="lerr"></div>
+</section>
+
+<section id="app" class="hide">
+  <header>
+    <div class="top">
+      <h1>לוג הבוט</h1>
+      <span class="live"><span id="dot" class="dot"></span><span id="livetxt">מתחבר…</span></span>
+      <button class="out" id="logout">יציאה</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="filters">
+      <input id="q" type="search" placeholder="חיפוש בבקשה, בתשובה או בהערה">
+      <select id="who"><option value="">כל העובדים</option></select>
+    </div>
+    <div class="chips" id="chips"></div>
+  </header>
+  <main>
+    <div id="list"></div>
+    <button id="more" class="hide">טען עוד</button>
+  </main>
+</section>
+
+<section id="detail" class="hide"></section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+const SB_URL = 'https://ezxgapokgrrexumxrrrj.supabase.co';
+const SB_KEY = 'sb_publishable_qY0zhsdoLLa2cwZk84k9gA_laZG_lZH';
+const sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const PAGE = 150;
+let rows = new Map();      // id -> row
+let oldestId = null, hasMore = true;
+let fStatus = '', fWho = '', fQ = '', fNotes = false;
+let openId = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const STATUS = [
+  ['', 'הכול'], ['בטיפול', 'בטיפול'], ['הצליחה', 'הצליחה'], ['נעצרה', 'נעצרה'],
+  ['נכשלה', 'נכשלה'], ['ממתינה לאישור', 'ממתינה לאישור'], ['__note', 'עם הערה'],
+];
+function cls(st) {
+  if (st === 'בטיפול') return 's-run';
+  if (st === 'הצליחה' || st === 'מסלול מהיר') return 's-ok';
+  if (st === 'נעצרה' || st === 'ממתינה לאישור') return 's-warn';
+  if (st === 'נכשלה') return 's-bad';
+  return 's-run';
+}
+function fmtTime(t) {
+  if (!t) return '';
+  const d = new Date(t), now = new Date();
+  const hm = d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return 'היום ' + hm;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'אתמול ' + hm;
+  return d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }) + ' ' + hm;
+}
+function dur(r) {
+  if (!r.finished_at || !r.created_at) return '';
+  const s = Math.round((new Date(r.finished_at) - new Date(r.created_at)) / 1000);
+  if (s < 0) return '';
+  return s < 60 ? s + ' שנ׳' : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' דק׳';
+}
+
+// ---------- כניסה ----------
+async function boot() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) start(); else showLogin();
+}
+function showLogin() { $('login').classList.remove('hide'); $('app').classList.add('hide'); }
+$('lform').onsubmit = async (e) => {
+  e.preventDefault();
+  $('lerr').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('lemail').value.trim(), password: $('lpass').value });
+  if (error) { $('lerr').textContent = 'הכניסה נכשלה: ' + (error.message === 'Invalid login credentials' ? 'מייל או סיסמה שגויים' : error.message); return; }
+  $('login').classList.add('hide');
+  start();
+};
+$('logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ---------- טעינה ----------
+async function start() {
+  $('app').classList.remove('hide');
+  $('chips').innerHTML = STATUS.map(([v, l]) => `<span class="chip${v === '' ? ' on' : ''}" data-v="${esc(v)}">${esc(l)}</span>`).join('');
+  $('chips').onclick = (e) => {
+    const c = e.target.closest('.chip'); if (!c) return;
+    document.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+    const v = c.dataset.v; fNotes = v === '__note'; fStatus = fNotes ? '' : v; render();
+  };
+  $('who').onchange = () => { fWho = $('who').value; render(); };
+  let t; $('q').oninput = () => { clearTimeout(t); t = setTimeout(() => { fQ = $('q').value.trim(); render(); }, 200); };
+  $('more').onclick = loadMore;
+  await loadMore();
+  subscribe();
+}
+async function loadMore() {
+  let q = sb.from('bot_log').select('*').order('id', { ascending: false }).limit(PAGE);
+  if (oldestId != null) q = q.lt('id', oldestId);
+  const { data, error } = await q;
+  if (error) { $('list').innerHTML = `<div class="empty">שגיאה בטעינה: ${esc(error.message)}</div>`; return; }
+  for (const r of data) rows.set(r.id, r);
+  if (data.length) oldestId = data[data.length - 1].id;
+  hasMore = data.length === PAGE;
+  render();
+}
+
+// ---------- זמן אמת ----------
+function subscribe() {
+  sb.channel('bot_log_live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'bot_log' }, (p) => {
+      const r = p.new && p.new.id != null ? p.new : null;
+      if (!r) return;
+      const prev = rows.get(r.id);
+      rows.set(r.id, r);
+      render(r.id);
+      if (openId === r.id) showDetail(r.id, true);
+      if (prev && prev.status === 'בטיפול' && (r.status === 'נעצרה' || r.status === 'נכשלה')) notify(r);
+    })
+    .subscribe((st) => {
+      const on = st === 'SUBSCRIBED';
+      $('dot').classList.toggle('on', on);
+      $('livetxt').textContent = on ? 'חי' : 'לא מחובר';
+    });
+}
+function notify(r) {
+  try {
+    if (Notification.permission === 'granted') new Notification('בקשה #' + r.id + ' ' + r.status, { body: (r.who || '') + ': ' + (r.text || '').slice(0, 100), icon: '../icons/icon-192.png' });
+  } catch { /* אין תמיכה */ }
+}
+
+// ---------- תצוגה ----------
+function filtered() {
+  const ql = fQ.toLowerCase();
+  return [...rows.values()].sort((a, b) => b.id - a.id).filter((r) =>
+    (!fStatus || r.status === fStatus) &&
+    (!fWho || r.who === fWho) &&
+    (!fNotes || (r.note && r.note.trim())) &&
+    (!ql || [r.text, r.reply, r.note, String(r.id)].some((x) => x && String(x).toLowerCase().includes(ql))));
+}
+function render(flashId) {
+  // רשימת עובדים
+  const names = [...new Set([...rows.values()].map((r) => r.who).filter(Boolean))].sort();
+  const sel = $('who'), cur = sel.value;
+  if (sel.options.length - 1 !== names.length) {
+    sel.innerHTML = '<option value="">כל העובדים</option>' + names.map((n) => `<option>${esc(n)}</option>`).join('');
+    sel.value = cur;
+  }
+  // סטטיסטיקה של היום
+  const today = new Date().toDateString();
+  const td = [...rows.values()].filter((r) => r.created_at && new Date(r.created_at).toDateString() === today);
+  const cost = td.reduce((s, r) => s + (Number(r.cost) || 0), 0);
+  const bad = td.filter((r) => r.status === 'נעצרה' || r.status === 'נכשלה').length;
+  const run = [...rows.values()].filter((r) => r.status === 'בטיפול').length;
+  $('stats').innerHTML =
+    `<span class="stat">היום<b>${td.length}</b></span>` +
+    `<span class="stat">עלות היום<b>$${cost.toFixed(2)}</b></span>` +
+    `<span class="stat">תקלות היום<b style="color:${bad ? 'var(--bad)' : 'inherit'}">${bad}</b></span>` +
+    `<span class="stat">בטיפול עכשיו<b>${run}</b></span>`;
+  // רשימה
+  const list = filtered();
+  $('list').innerHTML = list.length ? list.map((r) => `
+    <div class="item${r.id === flashId ? ' new' : ''}" data-id="${r.id}">
+      <div class="row1"><span class="who">${esc(r.who || '?')}</span>${r.voice ? '🎤' : ''}<span>#${r.id}</span><span class="sp"></span>
+        <span class="badge ${cls(r.status)}">${esc(r.status || '')}</span></div>
+      <div class="q">${esc(r.text || '')}</div>
+      ${r.reply ? `<div class="a">${esc(r.reply)}</div>` : ''}
+      <div class="meta"><span>${fmtTime(r.created_at)}</span>${dur(r) ? `<span>⏱ ${dur(r)}</span>` : ''}${r.cost != null ? `<span>$${Number(r.cost).toFixed(3)}</span>` : ''}${r.files ? `<span>📎 ${r.files}</span>` : ''}${r.note ? '<span class="note-flag">✎ הערה</span>' : ''}</div>
+    </div>`).join('') : '<div class="empty">אין בקשות להצגה</div>';
+  $('more').classList.toggle('hide', !hasMore);
+}
+$('list').onclick = (e) => { const it = e.target.closest('.item'); if (it) showDetail(Number(it.dataset.id)); };
+
+// ---------- פרטי בקשה ----------
+const QUICK = ['טעות בתשובה', 'לא הבין את הבקשה', 'איטי מדי', 'יקר מדי', 'רעיון לשיפור', 'תקין'];
+function showDetail(id, refresh) {
+  const r = rows.get(id); if (!r) return;
+  openId = id;
+  const d = $('detail');
+  const keepNote = refresh && $('note') ? $('note').value : null;
+  d.innerHTML = `
+    <div class="dhead"><button id="back">→ חזרה</button><h2>בקשה #${r.id}</h2><span class="badge ${cls(r.status)}">${esc(r.status || '')}</span></div>
+    <div class="box"><div class="kv">
+      <span>עובד</span><span>${esc(r.who || '')}${r.voice ? ' · הודעה קולית' : ''}</span>
+      <span>התקבלה</span><span>${fmtTime(r.created_at)}</span>
+      ${r.finished_at ? `<span>הסתיימה</span><span>${fmtTime(r.finished_at)} (${dur(r)})</span>` : ''}
+      ${r.model ? `<span>מודל</span><span>${esc(r.model)}${r.tier ? ' · ' + esc(r.tier) : ''}</span>` : ''}
+      ${r.cost != null ? `<span>עלות</span><span>$${Number(r.cost).toFixed(3)}${r.turns ? ' · ' + r.turns + ' סבבים' : ''}</span>` : ''}
+      ${r.files ? `<span>קבצים</span><span>${r.files}</span>` : ''}
+    </div></div>
+    <div class="box"><h3>בקשה <button class="copy" data-c="text">העתק</button></h3><div class="t">${esc(r.text || '')}</div></div>
+    <div class="box"><h3>תשובה <button class="copy" data-c="reply">העתק</button></h3><div class="t">${r.reply ? esc(r.reply) : '<span style="color:var(--mut)">' + (r.status === 'בטיפול' ? 'הבוט עדיין עובד על הבקשה…' : 'אין תשובה שמורה') + '</span>'}</div></div>
+    <div class="box"><h3>הערה שלי</h3>
+      <div class="qn">${QUICK.map((q) => `<span class="chip" data-q="${esc(q)}">${esc(q)}</span>`).join('')}</div>
+      <textarea id="note" placeholder="מה היה לא בסדר, או מה לשפר">${esc(keepNote ?? r.note ?? '')}</textarea>
+      <button class="save" id="saveNote">שמור הערה</button> <span id="ns" style="color:var(--mut);font-size:13px"></span>
+    </div>`;
+  d.classList.remove('hide');
+  if (!refresh) { d.scrollTop = 0; history.pushState({ d: 1 }, ''); }
+  $('back').onclick = () => history.back();
+  d.querySelectorAll('.copy').forEach((b) => b.onclick = () => { navigator.clipboard.writeText(r[b.dataset.c] || ''); b.textContent = 'הועתק'; });
+  d.querySelectorAll('[data-q]').forEach((c) => c.onclick = () => { const n = $('note'); n.value = (n.value ? n.value.trim() + '\n' : '') + c.dataset.q; });
+  $('saveNote').onclick = async () => {
+    const note = $('note').value.trim();
+    $('ns').textContent = 'שומר…';
+    const { error } = await sb.from('bot_log').update({ note }).eq('id', r.id);
+    if (error) { $('ns').textContent = 'שגיאה: ' + error.message; return; }
+    r.note = note; rows.set(r.id, r); $('ns').textContent = 'נשמר ✓'; render();
+  };
+}
+window.onpopstate = () => { $('detail').classList.add('hide'); openId = null; };
+
+// התראות כשבקשה נכשלת (כשהאפליקציה פתוחה)
+document.addEventListener('click', function once() {
+  try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* */ }
+  document.removeEventListener('click', once);
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+boot();
+</script>
+</body>
+</html>
