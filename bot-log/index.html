@@ -6,8 +6,8 @@
 <title>לוג הבוט — מאורות</title>
 <meta name="theme-color" content="#0b1524">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="../icons/icon-192.png">
-<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
 :root{--bg:#060b16;--card:#0f1a2c;--line:#1d2b44;--txt:#e7edf7;--mut:#8796ad;--acc:#3ea6ff;--ok:#2fbf71;--warn:#f0a73a;--bad:#ef5b5b;--run:#9b7bff}
 *{box-sizing:border-box}
@@ -211,7 +211,7 @@ function subscribe() {
 }
 function notify(r) {
   try {
-    if (Notification.permission === 'granted') new Notification('בקשה #' + r.id + ' ' + r.status, { body: (r.who || '') + ': ' + (r.text || '').slice(0, 100), icon: '../icons/icon-192.png' });
+    if (Notification.permission === 'granted') new Notification('בקשה #' + r.id + ' ' + r.status, { body: (r.who || '') + ': ' + (r.text || '').slice(0, 100), icon: 'icons/icon-192.png' });
   } catch { /* אין תמיכה */ }
 }
 
