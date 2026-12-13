@@ -3,7 +3,8 @@
 // Reports are kept in this Supabase project, with no Power Automate:
 //   table  public.offgrid_reports   one row per report (service role only)
 //   bucket offgrid-reports          the report file (PDF, or HTML fallback)
-// Mail goes out through Resend (secret RESEND_API_KEY). Optional secrets:
+// Mail goes out from the company Gmail when secret GMAIL_APP_PASSWORD is set,
+// otherwise through Resend (secret RESEND_API_KEY). Optional secrets:
 //   OFFGRID_FROM_EMAIL       sender address (default onboarding@resend.dev,
 //                            which Resend only delivers to its account owner
 //                            until a domain is verified)
@@ -41,6 +42,7 @@
 // Response: JSON { ok: boolean, ... }.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import nodemailer from "npm:nodemailer@6.9.16";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -64,6 +66,11 @@ const MAIL_TIMEOUT_MS = 60_000;
 const BUCKET = "offgrid-reports";
 const RESEND_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const FROM_EMAIL = Deno.env.get("OFFGRID_FROM_EMAIL") ?? "onboarding@resend.dev";
+// Preferred sender: the company Gmail, over SMTP port 465 (Supabase blocks 25/587).
+// Secret GMAIL_APP_PASSWORD is a Google app password for that account.
+const GMAIL_USER = Deno.env.get("OFFGRID_GMAIL_USER") ?? "rishmenergy79@gmail.com";
+const GMAIL_PASS = (Deno.env.get("GMAIL_APP_PASSWORD") ?? "").replace(/\s+/g, "");
+const SENDER_NAME = "דוחות Off Grid מאורות";
 // Larger files go as a 7-day download link instead of an attachment.
 const MAX_ATTACH_BYTES = 15 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -154,15 +161,40 @@ async function sendMail(opts: {
   html: string;
   attachment?: { filename: string; content: string };
 }): Promise<string | null> {
-  if (!RESEND_KEY) return "no_resend_key";
   const to = RECIPIENTS.split(/[;,]/).map((x) => x.trim()).filter((x) => EMAIL_RE.test(x));
   if (!to.length) return "no_recipients";
   const cc = CC.split(/[;,]/).map((x) => x.trim()).filter((x) => EMAIL_RE.test(x));
+  if (GMAIL_PASS) {
+    try {
+      const transport = nodemailer.createTransport({
+        host: "smtp.gmail.com",
+        port: 465,
+        secure: true,
+        auth: { user: GMAIL_USER, pass: GMAIL_PASS },
+        connectionTimeout: 20_000,
+        socketTimeout: MAIL_TIMEOUT_MS,
+      });
+      await transport.sendMail({
+        from: { name: SENDER_NAME, address: GMAIL_USER },
+        to,
+        cc: cc.length ? cc : undefined,
+        subject: opts.subject,
+        html: opts.html,
+        attachments: opts.attachment
+          ? [{ filename: opts.attachment.filename, content: opts.attachment.content, encoding: "base64" }]
+          : undefined,
+      });
+      return null;
+    } catch (e) {
+      return "gmail: " + String((e as Error)?.message ?? e).slice(0, 300);
+    }
+  }
+  if (!RESEND_KEY) return "no_mail_sender";
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from: `דוחות Off Grid מאורות <${FROM_EMAIL}>`,
+      from: `${SENDER_NAME} <${FROM_EMAIL}>`,
       to,
       cc: cc.length ? cc : undefined,
       subject: opts.subject,
