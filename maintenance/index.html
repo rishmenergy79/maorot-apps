@@ -314,7 +314,7 @@
     <h2>דו"ח תחזוקה שנתית<br>למערכת סולארית - 2026</h2>
     <p class="lock-sub">כניסה עם שם משתמש וסיסמה</p>
     <input type="text" id="uName" class="lock-in" placeholder="שם משתמש" autocomplete="username">
-    <input type="password" id="uPass" class="lock-in" placeholder="סיסמה" autocomplete="current-password" inputmode="numeric">
+    <input type="password" id="uPass" class="lock-in" placeholder="סיסמה" autocomplete="current-password">
     <button class="lock-btn primary" id="loginBtn">כניסה</button>
     <button class="lock-btn" id="bioBtn">🔒 כניסה מהירה במכשיר זה</button>
     <div class="lock-msg" id="lockMsg"></div>
@@ -542,7 +542,15 @@ SCHEMA.forEach(f=>{
   host.appendChild(el);
 });
 
-function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+/* רק קישור https של waze.com הופך ללחיץ */
+function isWazeUrl(v){
+  try{
+    const u = new URL(String(v));
+    const h = u.hostname.toLowerCase();
+    return u.protocol === 'https:' && (h === 'waze.com' || h.endsWith('.waze.com'));
+  }catch(e){ return false; }
+}
 function star(f){return f.req?' <span class="star">*</span>':'';}
 
 function build(f){
@@ -1070,7 +1078,9 @@ function buildReport(){
     if(f.input==='date'&&v)v=d;
     if(f.t==='geo'&&v){
       const cc=data.wazeCoords?` <span style="color:#666">(${esc(data.wazeCoords)})</span>`:'';
-      h+=`<tr><td class="k">${esc(f.q)}</td><td><a href="${esc(v)}" style="color:#0b57a4">${esc(v)}</a>${cc}</td></tr>`;
+      h+= isWazeUrl(v)
+        ? `<tr><td class="k">${esc(f.q)}</td><td><a href="${esc(v)}" style="color:#0b57a4">${esc(v)}</a>${cc}</td></tr>`
+        : `<tr><td class="k">${esc(f.q)}</td><td>${esc(v)}${cc}</td></tr>`;
       return;
     }
     h+=`<tr><td class="k">${esc(f.q)}</td><td>${esc(v||'')}</td></tr>`;
@@ -1145,7 +1155,7 @@ function clearForm(){
 }
 
 /* ---------- Supabase: שמירת הדוח בענן ---------- */
-const APP_VERSION = '2026.08.23.2';
+const APP_VERSION = '2026.12.13.1';
 const SUPABASE = {
   url:    'https://yajugfebxmehsiegoutp.supabase.co',
   key:    'sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc',
@@ -1167,14 +1177,26 @@ function dataUrlToBlob(u){
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   return new Blob([arr], {type: mime});
 }
-async function sbUpload(path, blob){
-  const r = await fetch(SUPABASE.url + '/storage/v1/object/' + SUPABASE.bucket + '/' + path, {
-    method: 'POST',
+/* העלאה לקישור חתום שהשרת הנפיק (maintenance-submit). המפתח הציבורי לבדו
+   כבר לא מספיק כדי לכתוב לתיקיית הדוחות. */
+async function sbUploadSigned(signedUrl, blob){
+  const r = await fetch(signedUrl, {
+    method: 'PUT',
     headers: sbHeaders({'Content-Type': blob.type || 'application/octet-stream'}),
     body: blob
   });
   if(!r.ok) throw new Error('העלאת קובץ נכשלה (' + r.status + '): ' + (await r.text()).slice(0,180));
-  return path;
+}
+async function submitFn(payload){
+  const r = await fetch(SUPABASE.url + '/functions/v1/maintenance-submit', {
+    method: 'POST',
+    headers: sbHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify(Object.assign({token: AUTH && AUTH.token}, payload))
+  });
+  const j = await r.json().catch(() => ({}));
+  if(r.status === 401) throw new Error('פג תוקף הכניסה — יש להתנתק ולהתחבר מחדש (' + (j.error || 401) + ')');
+  if(!r.ok || !j.ok) throw new Error(j.error || ('שגיאה ' + r.status));
+  return j;
 }
 function collectFaults(){
   const out = [];
@@ -1214,28 +1236,20 @@ function joinVal(v){ return Array.isArray(v) ? v.join(', ') : (v || null); }
 
 async function saveToCloud(){
   const isEdit = !!EDIT.id;
-  const id = isEdit ? EDIT.id
-                    : (crypto.randomUUID ? crypto.randomUUID()
-                       : Date.now() + '-' + Math.floor(performance.now()));
-  const base = 'reports/' + (data.date || 'no-date') + '/' + id +
-               (isEdit ? '/v' + (EDIT.version + 1) : '');
+  if(!AUTH || !AUTH.token) throw new Error('יש להתחבר מחדש לפני השליחה');
 
-  // 1 — תמונות
-  const photos = {}; let n = 0, total = 0;
-  SCHEMA.filter(f => f.t === 'file').forEach(f => total += (files[f.id] || []).length);
-  SCHEMA.filter(f => f.t === 'grid').forEach(f => {
-    const rf = rowFiles[f.id] || {};
-    Object.keys(rf).forEach(i => total += (rf[i] || []).length);
-  });
+  // 1 — רשימת הקבצים (התמונות וקובץ הדוח). השמות נקבעים כאן, הנתיב המלא בשרת.
+  const uploads = [];          // {name, blob}
+  const photoNames = {};       // שדה -> [{label, name}]
+  let total = 0;
   for (const f of SCHEMA.filter(f => f.t === 'file')) {
     const list = files[f.id] || [];
-    photos[f.id] = [];
+    photoNames[f.id] = [];
     for (let i = 0; i < list.length; i++) {
-      const blob = dataUrlToBlob(list[i].dataUrl);
-      const path = base + '/' + f.id + '-' + (i + 1) + '.jpg';
-      await sbUpload(path, blob);
-      photos[f.id].push({label: f.q, path: path});
-      n++; toast('מעלה תמונות… ' + n + ' מתוך ' + total);
+      const name = f.id + '-' + (i + 1) + '.jpg';
+      uploads.push({name: name, blob: dataUrlToBlob(list[i].dataUrl)});
+      photoNames[f.id].push({label: f.q, name: name});
+      total++;
     }
   }
   for (const f of SCHEMA.filter(f => f.t === 'grid')) {
@@ -1244,24 +1258,53 @@ async function saveToCloud(){
       const list = rf[key] || [];
       if(!list.length) continue;
       const k = f.id + '_r' + key;
-      photos[k] = [];
+      photoNames[k] = [];
       const label = f.q + ' — ' + String(f.rows[key] || '').split('(')[0].trim();
       for (let i = 0; i < list.length; i++) {
-        const blob = dataUrlToBlob(list[i].dataUrl);
-        const path = base + '/' + k + '-' + (i + 1) + '.jpg';
-        await sbUpload(path, blob);
-        photos[k].push({label: label, path: path});
-        n++; toast('מעלה תמונות… ' + n + ' מתוך ' + total);
+        const name = k + '-' + (i + 1) + '.jpg';
+        uploads.push({name: name, blob: dataUrlToBlob(list[i].dataUrl)});
+        photoNames[k].push({label: label, name: name});
+        total++;
       }
     }
   }
+  uploads.push({name: 'report.html', blob: reportFileBlob()});
 
-  // 2 — קובץ הדוח המלא
+  // 2 — השרת בודק את הכניסה ומחזיר קישור העלאה חתום לכל קובץ
+  toast('מכין העלאה…');
+  const prep = await submitFn(isEdit
+    ? {action: 'prepare', mode: 'edit', id: EDIT.id, version: EDIT.version + 1,
+       date: data.date || 'no-date', files: uploads.map(u => u.name)}
+    : {action: 'prepare', mode: 'new', date: data.date || 'no-date',
+       files: uploads.map(u => u.name)});
+  const id = prep.id;
+  const base = prep.base;
+  const signed = {};
+  (prep.uploads || []).forEach(u => { signed[u.name] = u.signedUrl; });
+
+  // 3 — העלאה, 3 קבצים במקביל
+  let n = 0;
+  const queue = uploads.slice();
+  let failed = false;
+  const worker = async () => {
+    while(queue.length && !failed){
+      const u = queue.shift();
+      if(!signed[u.name]) throw new Error('חסר קישור העלאה עבור ' + u.name);
+      try{ await sbUploadSigned(signed[u.name], u.blob); }
+      catch(e){ failed = true; throw e; }
+      if(u.name !== 'report.html'){ n++; toast('מעלה תמונות… ' + n + ' מתוך ' + total); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
   toast('שומר את הדוח…');
-  const reportPath = base + '/report.html';
-  await sbUpload(reportPath, reportFileBlob());
 
-  // 3 — שורת הנתונים
+  const photos = {};
+  Object.keys(photoNames).forEach(k => {
+    photos[k] = photoNames[k].map(p => ({label: p.label, path: base + '/' + p.name}));
+  });
+  const reportPath = base + '/report.html';
+
+  // 4 — שורת הנתונים
   const faults = collectFaults();
   const row = {
     id: id,
@@ -1309,12 +1352,8 @@ async function saveToCloud(){
     return id;
   }
 
-  const r = await fetch(SUPABASE.url + '/rest/v1/' + SUPABASE.table, {
-    method: 'POST',
-    headers: sbHeaders({'Content-Type': 'application/json', 'Prefer': 'return=minimal'}),
-    body: JSON.stringify(row)
-  });
-  if(!r.ok) throw new Error('שמירת הדוח נכשלה (' + r.status + '): ' + (await r.text()).slice(0,180));
+  // דוח חדש: השורה נשמרת בשרת עם הרשאות השרת; המשתמש נלקח מהכניסה ולא מהדפדפן
+  await submitFn({action: 'create', id: id, row: row});
   return id;
 }
 
@@ -1455,7 +1494,10 @@ async function sendReport(){
     const r = await fetch(SUPABASE.url + '/functions/v1/send-report', {
       method: 'POST',
       headers: sbHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({id: id, sentBy: (AUTH && AUTH.user ? AUTH.user.name : '')})
+      /* token: השרת צריך לאמת אותו ולקחת ממנו את שם השולח.
+         sentBy נשאר רק לתאימות עד לעדכון הפונקציה בשרת, והשרת צריך להתעלם ממנו. */
+      body: JSON.stringify({token: AUTH && AUTH.token, id: id,
+                            sentBy: (AUTH && AUTH.user ? AUTH.user.name : '')})
     });
     const txt = await r.text();
     if(!r.ok) throw new Error('(' + r.status + ') ' + txt.slice(0,200));
@@ -1657,7 +1699,10 @@ function enterApp(a){
   if(!card.querySelector('.user-chip')){
     const chip = document.createElement('div');
     chip.className = 'user-chip';
-    chip.innerHTML = 'מחובר כ־<b>' + a.user.name + '</b>';
+    chip.append('מחובר כ־');
+    const nm = document.createElement('b');
+    nm.textContent = a.user.name;
+    chip.appendChild(nm);
     const out = document.createElement('button');
     out.textContent = 'התנתקות';
     out.onclick = logout;
