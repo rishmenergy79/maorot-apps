@@ -134,7 +134,7 @@
   <h2>דוחות תחזוקה שנתית</h2>
   <p>מאורות — כל האנרגיה בשבילך</p>
   <input type="text" id="user" placeholder="שם משתמש" autocomplete="username">
-  <input type="password" id="pass" placeholder="סיסמה" autocomplete="current-password" inputmode="numeric">
+  <input type="password" id="pass" placeholder="סיסמה" autocomplete="current-password">
   <button onclick="login()">כניסה</button>
   <div class="err" id="loginErr"></div>
 </div>
@@ -192,7 +192,7 @@
           <option value="inspector">inspector — אפליקציה בלבד</option>
           <option value="office">office — גם דף המשרד</option>
         </select>
-        <input id="nPass" type="text" placeholder="סיסמה ראשונית" autocomplete="off">
+        <input id="nPass" type="password" placeholder="סיסמה ראשונית (8 תווים לפחות)" autocomplete="new-password" minlength="8">
         <button class="act primary" onclick="admCreate()">הוספה</button>
       </div>
 
@@ -208,7 +208,7 @@ const FN     = BASE + '/list-reports';
 const AUTHFN = BASE + '/auth';
 const KEY    = 'sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc';
 const VIEWER = 'view.html';
-const APP_VERSION = '2026.08.23.2';
+const APP_VERSION = '2026.12.13.1';
 
 /* ---------- רענון אוטומטי לגרסה חדשה ---------- */
 async function checkVersion(){
@@ -262,8 +262,10 @@ async function login(){
     token = j.token; me = j.user;
     document.getElementById('login').classList.add('hide');
     document.getElementById('app').classList.remove('hide');
-    document.getElementById('who').innerHTML =
-      'מחובר: <b>' + me.name + '</b> · <button onclick="location.reload()">התנתקות</button>';
+    const who = document.getElementById('who');
+    who.textContent = '';
+    who.append('מחובר: ', el('b', null, me.name), ' · ',
+               el('button', {onclick: () => location.reload()}, 'התנתקות'));
     load();
     checkAdmin();
   }catch(e){
@@ -317,27 +319,31 @@ function mailState(r){
 }
 
 function mailCell(r){
-  const st  = mailState(r);
-  const btn = (id, name, label) =>
-    '<div><button class="act send" onclick="sendMail(\'' + id + '\',\'' +
-    esc(name).replace(/'/g,"\\'") + '\')">' + label + '</button></div>';
+  const st   = mailState(r);
+  const frag = document.createDocumentFragment();
+  const btn  = label => el('div', null,
+    el('button', {class: 'act send', 'data-act': 'send', 'data-id': r.id}, label));
 
-  if(st === 'never')
-    return '<span class="pill mute">לא נשלח</span>' +
-           btn(r.id, r.client_name, '📤 שלח דוח');
+  if(st === 'never'){
+    frag.append(el('span', {class: 'pill mute'}, 'לא נשלח'), btn('📤 שלח דוח'));
+    return frag;
+  }
 
   const when = fmtDT(r.email_sent_at);
-  const by   = r.email_sent_by ? ('ע"י ' + esc(r.email_sent_by)) : '';
-  const info = (when || by)
-    ? '<div class="sub">' + [when, by].filter(Boolean).join(' · ') + '</div>'
-    : '';
+  const by   = r.email_sent_by ? ('ע"י ' + r.email_sent_by) : '';
+  const info = (when || by) ? el('div', {class: 'sub'}, [when, by].filter(Boolean).join(' · ')) : null;
 
-  if(st === 'stale')
-    return '<span class="pill warn">נשלח לפני העריכה</span>' + info +
-           btn(r.id, r.client_name, '📤 שלח דוח מתוקן');
+  if(st === 'stale'){
+    frag.append(el('span', {class: 'pill warn'}, 'נשלח לפני העריכה'));
+    if(info) frag.append(info);
+    frag.append(btn('📤 שלח דוח מתוקן'));
+    return frag;
+  }
 
   const edited = (r.version || 1) > 1;
-  return '<span class="pill ok">' + (edited ? 'דוח ערוך נשלח' : 'נשלח') + '</span>' + info;
+  frag.append(el('span', {class: 'pill ok'}, edited ? 'דוח ערוך נשלח' : 'נשלח'));
+  if(info) frag.append(info);
+  return frag;
 }
 
 async function sendMail(id, name){
@@ -349,7 +355,9 @@ async function sendMail(id, name){
     const r = await fetch(BASE + '/send-report', {
       method:'POST',
       headers:{'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json'},
-      body: JSON.stringify({id: id, sentBy: (me && me.name) || ''})
+      /* token: השרת צריך לאמת אותו ולקחת ממנו את שם השולח.
+         sentBy נשאר רק לתאימות עד לעדכון הפונקציה בשרת, והשרת צריך להתעלם ממנו. */
+      body: JSON.stringify({token: token, id: id, sentBy: (me && me.name) || ''})
     });
     const txt = await r.text();
     if(!r.ok) throw new Error('(' + r.status + ') ' + txt.slice(0,200));
@@ -382,13 +390,46 @@ async function load(){
         '(' + st.faultsSum + ' סעיפים)';
     render();
   }catch(e){
-    rows.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#c0392b">' +
-                     'שגיאה בטעינה: ' + e.message + '</td></tr>';
+    rows.textContent = '';
+    rows.appendChild(el('tr', null,
+      el('td', {colspan: '7', style: 'text-align:center;color:#c0392b'}, 'שגיאה בטעינה: ' + e.message)));
   }
 }
 
-function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function fmt(d){ return d ? d.split('-').reverse().join('/') : '—'; }
+
+/* בניית אלמנטים בלי HTML כטקסט: נתונים נכנסים רק דרך textContent / setAttribute */
+function el(tag, attrs, ...kids){
+  const n = document.createElement(tag);
+  if(attrs) for(const k in attrs){
+    const v = attrs[k];
+    if(v == null || v === false) continue;
+    if(typeof v === 'function') n.addEventListener(k.replace(/^on/, ''), v);
+    else n.setAttribute(k, String(v));
+  }
+  for(const c of kids){
+    if(c == null || c === false) continue;
+    n.append(c instanceof Node ? c : String(c));
+  }
+  return n;
+}
+
+/* רק קישור https של waze.com מוצג ככפתור ניווט */
+function safeWaze(v){
+  try{
+    const u = new URL(String(v || ''));
+    const h = u.hostname.toLowerCase();
+    return (u.protocol === 'https:' && (h === 'waze.com' || h.endsWith('.waze.com'))) ? u.href : null;
+  }catch(e){ return null; }
+}
+/* קישור לדוח המלא: רק http(s). view.html בודק בנוסף שזה קובץ מתיקיית הדוחות */
+function safeHttp(v){
+  try{
+    const u = new URL(String(v || ''));
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : null;
+  }catch(e){ return null; }
+}
 
 function render(){
   const list = onlyFaults ? all.filter(r => (r.faults_count||0) > 0) : all;
@@ -396,46 +437,63 @@ function render(){
   document.getElementById('empty').textContent =
     showArchived ? 'הארכיון ריק.' : 'לא נמצאו דוחות.';
   document.getElementById('empty').classList.toggle('hide', list.length > 0);
-  tb.innerHTML = list.map(r => {
+  tb.textContent = '';
+  list.forEach(r => {
     const faults = r.faults_count || 0;
-    return '<tr class="' + (r.pinned ? 'pinned' : '') + '">' +
-      '<td data-l="תאריך">' + fmt(r.inspection_date) +
-        (r.pinned ? '<div class="sub"><span class="pill draft">📌 טיוטה</span></div>' : '') + '</td>' +
-      '<td data-l="לקוח"><span class="site">' + esc(r.client_name) + '</span>' +
-        (r.portal_site ? '<div class="sub">' + esc(r.portal_site) + '</div>' : '') +
-        (r.pv_order ? '<div class="sub">הזמנת PV: ' + esc(r.pv_order) + '</div>' : '') +
-        (r.internal_notes
-          ? '<div class="int" title="הערות פנימיות — משרד בלבד">🔒 ' +
-            esc(r.internal_notes).replace(/\n/g,' · ') + '</div>'
-          : '') + '</td>' +
-      '<td data-l="בודק">' + esc(r.user_name || r.inspector) +
-        ((r.version && r.version > 1)
-          ? '<div class="sub">נערך ע"י ' + esc(r.edited_by_name || '') +
-            ' · גרסה ' + r.version + '</div>'
-          : '') + '</td>' +
-      '<td data-l="ממצאים">' + (faults
-          ? '<span class="pill bad">' + faults + '</span>'
-          : '<span class="pill ok">תקין</span>') + '</td>' +
-      '<td data-l="תמונות">' + (r.photos_count || 0) + '</td>' +
-      '<td data-l="מייל">' + mailCell(r) + '</td>' +
-      '<td class="acts">' +
-        (r.report_url
-          ? '<a class="act primary" target="_blank" href="' + VIEWER + '#' +
-            encodeURIComponent(r.report_url) + '">דוח מלא</a>'
-          : '') +
-        (r.waze_link
-          ? '<a class="act" target="_blank" href="' + esc(r.waze_link) + '">ניווט</a>'
-          : '') +
-        (!showArchived
-          ? '<a class="act" target="_blank" href="index.html#edit=' + r.id + '">עריכה</a>'
-          : '') +
-        '<button class="act" onclick="setArchived(\'' + r.id + '\',\'' +
-          esc(r.client_name).replace(/'/g,"\\'") + '\',' + (showArchived ? 'false' : 'true') +
-          ')">' + (showArchived ? 'שחזור' : 'ארכוב') + '</button>' +
-      '</td>' +
-    '</tr>';
-  }).join('');
+    const tr = el('tr', {class: r.pinned ? 'pinned' : null});
+
+    tr.appendChild(el('td', {'data-l': 'תאריך'}, fmt(r.inspection_date),
+      r.pinned ? el('div', {class: 'sub'}, el('span', {class: 'pill draft'}, '📌 טיוטה')) : null));
+
+    tr.appendChild(el('td', {'data-l': 'לקוח'},
+      el('span', {class: 'site'}, r.client_name ?? ''),
+      r.portal_site ? el('div', {class: 'sub'}, r.portal_site) : null,
+      r.pv_order ? el('div', {class: 'sub'}, 'הזמנת PV: ' + r.pv_order) : null,
+      r.internal_notes
+        ? el('div', {class: 'int', title: 'הערות פנימיות — משרד בלבד'},
+             '🔒 ' + String(r.internal_notes).replace(/\n/g, ' · '))
+        : null));
+
+    tr.appendChild(el('td', {'data-l': 'בודק'}, r.user_name || r.inspector || '',
+      (r.version && r.version > 1)
+        ? el('div', {class: 'sub'}, 'נערך ע"י ' + (r.edited_by_name || '') + ' · גרסה ' + Number(r.version))
+        : null));
+
+    tr.appendChild(el('td', {'data-l': 'ממצאים'}, faults
+      ? el('span', {class: 'pill bad'}, String(Number(faults)))
+      : el('span', {class: 'pill ok'}, 'תקין')));
+
+    tr.appendChild(el('td', {'data-l': 'תמונות'}, String(Number(r.photos_count) || 0)));
+    tr.appendChild(el('td', {'data-l': 'מייל'}, mailCell(r)));
+
+    const acts = el('td', {class: 'acts'});
+    const rep  = safeHttp(r.report_url);
+    if(rep) acts.appendChild(el('a', {class: 'act primary', target: '_blank', rel: 'noopener',
+                                      href: VIEWER + '#' + encodeURIComponent(rep)}, 'דוח מלא'));
+    const wz = safeWaze(r.waze_link);
+    if(wz) acts.appendChild(el('a', {class: 'act', target: '_blank', rel: 'noopener noreferrer', href: wz}, 'ניווט'));
+    if(!showArchived)
+      acts.appendChild(el('a', {class: 'act', target: '_blank', rel: 'noopener',
+                                href: 'index.html#edit=' + encodeURIComponent(r.id)}, 'עריכה'));
+    acts.appendChild(el('button', {class: 'act', 'data-act': showArchived ? 'unarchive' : 'archive',
+                                   'data-id': r.id}, showArchived ? 'שחזור' : 'ארכוב'));
+    tr.appendChild(acts);
+    tb.appendChild(tr);
+  });
 }
+
+/* מאזין לחיצה אחד לכל הטבלה — המזהה מגיע מ-data-id, השם נשלף מהרשימה שבזיכרון */
+document.getElementById('rows').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if(!b) return;
+  const id  = b.getAttribute('data-id');
+  const rep = all.find(x => String(x.id) === id);
+  const name = rep ? (rep.client_name || '') : '';
+  const act = b.getAttribute('data-act');
+  if(act === 'send')      sendMail(id, name);
+  if(act === 'archive')   setArchived(id, name, true);
+  if(act === 'unarchive') setArchived(id, name, false);
+});
 </script>
 <script>
 if('serviceWorker' in navigator){
@@ -482,23 +540,24 @@ async function admLoad(){
   box.innerHTML = 'טוען…';
   try{
     const j = await adm({action:'list'});
-    const rows = (j.users || []).map(u => {
-      const un = esc(u.username);
-      return '<div class="urow' + (u.active ? '' : ' off') + '">' +
-        '<div class="uname">' + esc(u.full_name) +
-          (u.is_admin ? ' <span class="tag adm">מנהל</span>' : '') +
-          (u.active ? '' : ' <span class="tag">חסום</span>') +
-          '<small>' + un + '</small></div>' +
-        '<select onchange="admRole(\'' + un + '\', this.value)">' +
-          '<option value="inspector"' + (u.role === 'inspector' ? ' selected' : '') + '>inspector</option>' +
-          '<option value="office"' + (u.role === 'office' ? ' selected' : '') + '>office</option>' +
-        '</select>' +
-        '<button class="act" onclick="admPass(\'' + un + '\')">איפוס סיסמה</button>' +
-        '<button class="act" onclick="admActive(\'' + un + '\',' + (u.active ? 'false' : 'true') + ')">' +
-          (u.active ? 'חסימה' : 'שחרור') + '</button>' +
-      '</div>';
-    }).join('');
-    box.innerHTML = rows || '<div class="urow">אין משתמשים.</div>';
+    box.textContent = '';
+    (j.users || []).forEach(u => {
+      const un  = String(u.username ?? '');
+      const sel = el('select', {'data-act': 'role', 'data-un': un},
+        el('option', {value: 'inspector', selected: u.role === 'inspector' ? '' : null}, 'inspector'),
+        el('option', {value: 'office',    selected: u.role === 'office'    ? '' : null}, 'office'));
+      const row = el('div', {class: 'urow' + (u.active ? '' : ' off')},
+        el('div', {class: 'uname'}, u.full_name ?? '',
+          u.is_admin ? ' ' : null, u.is_admin ? el('span', {class: 'tag adm'}, 'מנהל') : null,
+          u.active ? null : ' ', u.active ? null : el('span', {class: 'tag'}, 'חסום'),
+          el('small', null, un)),
+        sel,
+        el('button', {class: 'act', 'data-act': 'pass', 'data-un': un}, 'איפוס סיסמה'),
+        el('button', {class: 'act', 'data-act': 'active', 'data-un': un,
+                      'data-active': u.active ? 'false' : 'true'}, u.active ? 'חסימה' : 'שחרור'));
+      box.appendChild(row);
+    });
+    if(!box.childElementCount) box.appendChild(el('div', {class: 'urow'}, 'אין משתמשים.'));
   }catch(e){
     box.innerHTML = '';
     amsg('שגיאה בטעינה: ' + e.message, 'err');
@@ -511,6 +570,7 @@ async function admCreate(){
   const r = document.getElementById('nRole').value;
   const p = document.getElementById('nPass').value;
   if(!u || !n || !p){ amsg('יש למלא שם משתמש, שם מלא וסיסמה', 'err'); return; }
+  if(p.length < 8){ amsg('הסיסמה צריכה להיות באורך 8 תווים לפחות', 'err'); return; }
   amsg('מוסיף…');
   try{
     await adm({action:'create', username:u, fullName:n, role:r, password:p});
@@ -522,16 +582,44 @@ async function admCreate(){
   }catch(e){ amsg('ההוספה נכשלה: ' + e.message, 'err'); }
 }
 
-async function admPass(username){
-  const p = prompt('סיסמה חדשה עבור ' + username + ':');
-  if(p === null) return;
-  if(p.trim().length < 4){ amsg('סיסמה קצרה מדי', 'err'); return; }
-  amsg('מעדכן…');
-  try{
-    await adm({action:'password', username:username, password:p.trim()});
-    amsg('הסיסמה אופסה. מסרו אותה למשתמש.', 'ok');
-  }catch(e){ amsg('האיפוס נכשל: ' + e.message, 'err'); }
+/* איפוס סיסמה בשדה סיסמה מוסתר בתוך שורת המשתמש — לא בחלון prompt() גלוי */
+function admPass(username, rowEl){
+  const old = document.getElementById('pwBox');
+  if(old) old.remove();
+  const p1 = el('input', {type: 'password', placeholder: 'סיסמה חדשה (8 תווים לפחות)',
+                          autocomplete: 'new-password', minlength: '8'});
+  const p2 = el('input', {type: 'password', placeholder: 'אימות סיסמה', autocomplete: 'new-password'});
+  const save = el('button', {class: 'act primary'}, 'שמירה');
+  const cancel = el('button', {class: 'act'}, 'ביטול');
+  const box = el('div', {id: 'pwBox', class: 'frm'},
+    el('div', null, 'סיסמה חדשה עבור ', el('b', null, username)), p1, p2, save, cancel);
+  cancel.addEventListener('click', () => box.remove());
+  save.addEventListener('click', async () => {
+    const p = p1.value;
+    if(p.length < 8){ amsg('הסיסמה צריכה להיות באורך 8 תווים לפחות', 'err'); return; }
+    if(p !== p2.value){ amsg('הסיסמאות אינן זהות', 'err'); return; }
+    amsg('מעדכן…');
+    try{
+      await adm({action:'password', username:username, password:p});
+      box.remove();
+      amsg('הסיסמה אופסה. מסרו אותה למשתמש.', 'ok');
+    }catch(e){ amsg('האיפוס נכשל: ' + e.message, 'err'); }
+  });
+  (rowEl || document.getElementById('admList')).after(box);
+  p1.focus();
 }
+
+document.getElementById('admList').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if(!b) return;
+  const un = b.getAttribute('data-un');
+  if(b.getAttribute('data-act') === 'pass')   admPass(un, b.closest('.urow'));
+  if(b.getAttribute('data-act') === 'active') admActive(un, b.getAttribute('data-active') === 'true');
+});
+document.getElementById('admList').addEventListener('change', e => {
+  const s = e.target.closest('select[data-act="role"]');
+  if(s) admRole(s.getAttribute('data-un'), s.value);
+});
 
 async function admActive(username, active){
   if(!confirm((active ? 'לשחרר' : 'לחסום') + ' את ' + username + '?')) return;

@@ -75,28 +75,52 @@
 
 <script>
 const stage = document.getElementById('stage');
-const src   = decodeURIComponent(location.hash.slice(1));
+let src     = '';
+try{ src = decodeURIComponent(location.hash.slice(1)); }catch(e){ src = ''; }
 let frame   = null;
 
+/* מוצג רק קובץ מתיקיית הדוחות במאגר של מאורות (קישור חתום או ציבורי) */
+const REPORT_ORIGIN = 'https://yajugfebxmehsiegoutp.supabase.co';
+const REPORT_PATHS  = ['/storage/v1/object/sign/maintenance-reports/',
+                       '/storage/v1/object/public/maintenance-reports/'];
+function allowedReportUrl(v){
+  try{
+    const u = new URL(v);
+    if(u.origin !== REPORT_ORIGIN) return null;
+    if(!REPORT_PATHS.some(p => u.pathname.startsWith(p))) return null;
+    if(/%2e%2e/i.test(u.pathname)) return null;
+    return u.href;
+  }catch(e){ return null; }
+}
+
 function fail(title, detail){
-  stage.innerHTML =
-    '<div class="msg err"><h2>' + title + '</h2><p>' + detail + '</p></div>';
+  stage.textContent = '';
+  const box = document.createElement('div');
+  box.className = 'msg err';
+  const h = document.createElement('h2');
+  h.textContent = title;
+  const p = document.createElement('p');
+  p.textContent = detail;
+  box.append(h, p);
+  stage.appendChild(box);
 }
 function printReport(){
   if(frame && frame.contentWindow){ frame.contentWindow.focus(); frame.contentWindow.print(); }
   else window.print();
 }
 function openRaw(){
-  if(src) window.open(src, '_blank');
+  const ok = allowedReportUrl(src);
+  if(ok) window.open(ok, '_blank', 'noopener');
 }
 
 (async () => {
-  if(!src || !/^https?:\/\//.test(src)){
-    fail('הקישור אינו תקין', 'נראה שהקישור נחתך בהעתקה. פתח אותו ישירות מתוך הודעת הדואר.');
+  const url = allowedReportUrl(src);
+  if(!url){
+    fail('הקישור אינו תקין', 'נראה שהקישור נחתך בהעתקה או שאינו קישור לדוח של מאורות. פתח אותו ישירות מתוך הודעת הדואר.');
     return;
   }
   try{
-    const r = await fetch(src);
+    const r = await fetch(url);
     if(!r.ok) throw new Error('שגיאה ' + r.status);
     let html = await r.text();
     if(!html || html.length < 200) throw new Error('הקובץ ריק');
@@ -139,8 +163,8 @@ function openRaw(){
     stage.appendChild(frame);
   }catch(e){
     fail('לא ניתן להציג את הדוח',
-      (String(e.message||e)) +
-      '<br><br>ייתכן שתוקף הקישור פג, או שאין חיבור לאינטרנט. ' +
+      String(e.message||e) +
+      ' — ייתכן שתוקף הקישור פג, או שאין חיבור לאינטרנט. ' +
       'אפשר לנסות "פתיחה בחלון חדש" למעלה.');
   }
 })();
