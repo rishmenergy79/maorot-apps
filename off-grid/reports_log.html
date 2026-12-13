@@ -154,7 +154,7 @@
 <script>
 // ==== יומן הדוחות ====
 // הרשימה והמחיקה עוברות דרך פונקציית השרת offgrid-proxy (ראה auth.js).
-// כתובות תהליכי ה-Power Automate שמורות בשרת בלבד. מחיקה מותרת רק למנהלים,
+// הדוחות שמורים בסופבייס, דרך השרת בלבד. מחיקה מותרת רק למנהלים,
 // והשרת אוכף זאת גם אם הכפתור מוצג.
 
 const tableWrap = document.getElementById('table-wrap');
@@ -201,7 +201,7 @@ function renderTable(){
       `<td>${esc(r.project)}</td>` +
       `<td>${esc(r.inspector)}</td>` +
       `<td class="${verdictClass}">${esc(r.verdict)}</td>` +
-      `<td>${esc(r.fileName)}</td>` +
+      (r.url ? `<td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.fileName)}</a></td>` : `<td>${esc(r.fileName)}</td>`) +
       `</tr>`;
   });
   html += '</tbody></table>';
@@ -235,7 +235,8 @@ async function loadReports(preserveStatus){
       inspector: r.inspector ?? r['בודק'] ?? '',
       verdict: r.verdict ?? r['מסקנה'] ?? '',
       fileName: r.fileName ?? r['קובץ'] ?? '',
-      fileId: r.fileId ?? r['FileId'] ?? ''
+      fileId: r.fileId ?? r['FileId'] ?? '',
+      url: (typeof r.url === 'string' && r.url.startsWith('https://')) ? r.url : ''
     })).sort((a,b) => (b.date || '').localeCompare(a.date || ''));
     selected.clear();
     if(!preserveStatus) setStatus('', '');
