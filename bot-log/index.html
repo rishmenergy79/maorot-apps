@@ -246,12 +246,12 @@ function render(flashId) {
   // רשימה
   const list = filtered();
   $('list').innerHTML = list.length ? list.map((r) => `
-    <div class="item${r.id === flashId ? ' new' : ''}" data-id="${r.id}">
-      <div class="row1"><span class="who">${esc(r.who || '?')}</span>${r.voice ? '🎤' : ''}<span>#${r.id}</span><span class="sp"></span>
+    <div class="item${r.id === flashId ? ' new' : ''}" data-id="${esc(r.id)}">
+      <div class="row1"><span class="who">${esc(r.who || '?')}</span>${r.voice ? '🎤' : ''}<span>#${esc(r.id)}</span><span class="sp"></span>
         <span class="badge ${cls(r.status)}">${esc(r.status || '')}</span></div>
       <div class="q">${esc(r.text || '')}</div>
       ${r.reply ? `<div class="a">${esc(r.reply)}</div>` : ''}
-      <div class="meta"><span>${fmtTime(r.created_at)}</span>${dur(r) ? `<span>⏱ ${dur(r)}</span>` : ''}${r.cost != null ? `<span>$${Number(r.cost).toFixed(3)}</span>` : ''}${r.files ? `<span>📎 ${r.files}</span>` : ''}${r.note ? '<span class="note-flag">✎ הערה</span>' : ''}</div>
+      <div class="meta"><span>${fmtTime(r.created_at)}</span>${dur(r) ? `<span>⏱ ${dur(r)}</span>` : ''}${r.cost != null ? `<span>$${Number(r.cost).toFixed(3)}</span>` : ''}${r.files ? `<span>📎 ${esc(r.files)}</span>` : ''}${r.note ? '<span class="note-flag">✎ הערה</span>' : ''}</div>
     </div>`).join('') : '<div class="empty">אין בקשות להצגה</div>';
   $('more').classList.toggle('hide', !hasMore);
 }
@@ -265,14 +265,14 @@ function showDetail(id, refresh) {
   const d = $('detail');
   const keepNote = refresh && $('note') ? $('note').value : null;
   d.innerHTML = `
-    <div class="dhead"><button id="back">→ חזרה</button><h2>בקשה #${r.id}</h2><span class="badge ${cls(r.status)}">${esc(r.status || '')}</span></div>
+    <div class="dhead"><button id="back">→ חזרה</button><h2>בקשה #${esc(r.id)}</h2><span class="badge ${cls(r.status)}">${esc(r.status || '')}</span></div>
     <div class="box"><div class="kv">
       <span>עובד</span><span>${esc(r.who || '')}${r.voice ? ' · הודעה קולית' : ''}</span>
       <span>התקבלה</span><span>${fmtTime(r.created_at)}</span>
       ${r.finished_at ? `<span>הסתיימה</span><span>${fmtTime(r.finished_at)} (${dur(r)})</span>` : ''}
       ${r.model ? `<span>מודל</span><span>${esc(r.model)}${r.tier ? ' · ' + esc(r.tier) : ''}</span>` : ''}
-      ${r.cost != null ? `<span>עלות</span><span>$${Number(r.cost).toFixed(3)}${r.turns ? ' · ' + r.turns + ' סבבים' : ''}</span>` : ''}
-      ${r.files ? `<span>קבצים</span><span>${r.files}</span>` : ''}
+      ${r.cost != null ? `<span>עלות</span><span>$${Number(r.cost).toFixed(3)}${r.turns ? ' · ' + esc(r.turns) + ' סבבים' : ''}</span>` : ''}
+      ${r.files ? `<span>קבצים</span><span>${esc(r.files)}</span>` : ''}
     </div></div>
     <div class="box"><h3>בקשה <button class="copy" data-c="text">העתק</button></h3><div class="t">${esc(r.text || '')}</div></div>
     <div class="box"><h3>תשובה <button class="copy" data-c="reply">העתק</button></h3><div class="t">${r.reply ? esc(r.reply) : '<span style="color:var(--mut)">' + (r.status === 'בטיפול' ? 'הבוט עדיין עובד על הבקשה…' : 'אין תשובה שמורה') + '</span>'}</div></div>
