@@ -49,6 +49,9 @@
    דמו: שליפת לקוח מ"פריוריטי" (נתוני הדגמה), תיעוד ציוד
    בתמונות, סימון מיקומים על תצ"א והפקת דוח להדפסה/PDF.
    ========================================================= */
+/* הגנה על טקסט שנכנס ל-HTML (חלונות המפה). זהה ל-esc() של לוח הניהול בסוף הקובץ,
+   שנמצא בסקריפט נפרד ולכן לא נגיש מכאן. */
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 const COLORS = {
     ink: "#141B22",
     slate: "#233240",
@@ -2051,8 +2054,9 @@ function getLocationOnce(timeoutMs = 4000) {
 async function logAction(userId, action, coordinationId) {
     try {
         const location = await getLocationOnce();
+        // user_id לא נשלח: מסד הנתונים ממלא אותו מהמשתמש המחובר (default auth.uid())
+        // והרשאת השורה מחייבת שיהיה זהה לו
         await sb.from("coordination_logs").insert({
-            user_id: userId,
             coordination_id: coordinationId || null,
             action,
             device_info: getDeviceInfo(),
@@ -2325,12 +2329,12 @@ function TourMapScreen({ userId, onEdit, onBack }) {
         if (!approx)
             setSaving(true);
         try {
-            const { data, error } = await sb.from("coordinations").select("data").eq("id", rowId).single();
+            const { data, error } = await sb.from("coordinations").select("data").eq("id", rowId).eq("user_id", userId).single();
             if (error)
                 throw error;
             const d = data.data || {};
             const cust = { ...(d.customer || {}), lat, lng, geoApprox: !!approx };
-            const { error: e2 } = await sb.from("coordinations").update({ data: { ...d, customer: cust } }).eq("id", rowId);
+            const { error: e2 } = await sb.from("coordinations").update({ data: { ...d, customer: cust } }).eq("id", rowId).eq("user_id", userId);
             if (e2)
                 throw e2;
             setRows((prev) => (prev || []).map((r) => r.id === rowId ? { ...r, customer: { ...(r.customer || {}), lat, lng, geoApprox: !!approx } } : r));
@@ -2437,15 +2441,15 @@ function TourMapScreen({ userId, onEdit, onBack }) {
             });
             const mk = window.L.marker([lat, lng], { icon });
             if (picking) {
-                mk.bindTooltip(s.name, { direction: "top" });
+                mk.bindTooltip(esc(s.name), { direction: "top" });
                 mk.on("click", () => toggleRef.current && toggleRef.current(s.id));
                 mk.addTo(layer);
             }
             if (!picking) mk
                 .bindPopup('<div style="direction:rtl;font-family:Heebo,sans-serif;font-size:13px">' +
-                "<b>" + (i + 1) + ". " + s.name + "</b><br/>" +
-                (s.ord ? "הזמנה " + s.ord + "<br/>" : "") +
-                (s.address || "") +
+                "<b>" + (i + 1) + ". " + esc(s.name) + "</b><br/>" +
+                (s.ord ? "הזמנה " + esc(s.ord) + "<br/>" : "") +
+                esc(s.address || "") +
                 (s.approx ? '<br/><span style="color:#7C8A97">מיקום משוער לפי היישוב</span>' : "") +
                 "</div>")
                 .addTo(layer);
@@ -2454,7 +2458,7 @@ function TourMapScreen({ userId, onEdit, onBack }) {
         if (!picking)
             offRoute.forEach((s) => {
                 window.L.circleMarker([s.lat, s.lng], { radius: 5, color: "#fff", weight: 1.5, fillColor: "#9AA8B5", fillOpacity: 0.9 })
-                    .bindTooltip(s.name + " — לא בסיור", { direction: "top" }).addTo(layer);
+                    .bindTooltip(esc(s.name) + " — לא בסיור", { direction: "top" }).addTo(layer);
             });
         if (me) {
             window.L.marker([me.lat, me.lng], {
@@ -2611,7 +2615,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
     const fetchFull = async (row) => {
         if (!row || !row._light)
             return row;
-        const { data, error } = await sb.from("coordinations").select("*").eq("id", row.id).single();
+        const { data, error } = await sb.from("coordinations").select("*").eq("id", row.id).eq("user_id", userId).single();
         if (error)
             throw error;
         return data;
@@ -2806,7 +2810,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
         setDeleting(true);
         try {
             const ids = Array.from(checkedIds);
-            const { error } = await sb.from("coordinations").delete().in("id", ids);
+            const { error } = await sb.from("coordinations").delete().in("id", ids).eq("user_id", userId);
             if (error)
                 throw error;
             setRows((prev) => (prev || []).filter((r) => !checkedIds.has(r.id)));
@@ -3079,7 +3083,8 @@ function CoordinationApp({ session }) {
                     const { error } = await sb
                         .from("coordinations")
                         .update({ data: payload, updated_at: new Date().toISOString() })
-                        .eq("id", rowIdRef.current);
+                        .eq("id", rowIdRef.current)
+                        .eq("user_id", userId);
                     if (error)
                         throw error;
                 }
@@ -3111,7 +3116,8 @@ function CoordinationApp({ session }) {
                 await sb
                     .from("coordinations")
                     .update({ status: "completed", updated_at: new Date().toISOString() })
-                    .eq("id", finishedId);
+                    .eq("id", finishedId)
+                    .eq("user_id", userId);
             }
             catch (e) {
                 console.error(e);
@@ -3164,14 +3170,15 @@ function CoordinationApp({ session }) {
                 await sb
                     .from("coordinations")
                     .update({ status: "completed", updated_at: new Date().toISOString() })
-                    .eq("id", rowIdRef.current);
+                    .eq("id", rowIdRef.current)
+                    .eq("user_id", userId);
             }
             catch (e) {
                 console.error(e);
             }
         }
         try {
-            await sb.from("coordinations").update({ status: "draft" }).eq("id", row.id);
+            await sb.from("coordinations").update({ status: "draft" }).eq("id", row.id).eq("user_id", userId);
         }
         catch (e) {
             console.error(e);
