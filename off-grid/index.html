@@ -214,8 +214,6 @@
   .auth-btn{width:100%;padding:13px;border:none;border-radius:10px;background:var(--brand);
     color:#fff;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;margin-top:4px;}
   .auth-btn:active{opacity:.85;}
-  .auth-bio-btn{width:100%;padding:12px;border:1.5px solid var(--brand);border-radius:10px;background:#fff;
-    color:var(--brand-dark);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-top:10px;display:none;}
   .auth-err{color:var(--bad);font-size:12.5px;margin-top:10px;display:none;}
   .auth-note{font-size:11px;color:var(--ink-soft);margin-top:14px;line-height:1.5;}
   body.locked > :not(#auth-gate){filter:blur(4px);pointer-events:none;user-select:none;}
@@ -251,15 +249,23 @@
     <h2>נוהל בדיקות Off Grid</h2>
     <div class="auth-sub">גישה לבודקים מורשים בלבד - נא להזדהות</div>
     <form id="auth-form">
-      <div class="auth-field"><label>שם משתמש</label>
-        <input type="text" id="auth-user" autocomplete="username" inputmode="text" autocapitalize="none"></div>
+      <div class="auth-field"><label>מייל</label>
+        <input type="email" id="auth-user" autocomplete="username" inputmode="email" autocapitalize="none" required></div>
       <div class="auth-field"><label>סיסמה</label>
-        <input type="password" id="auth-pass" autocomplete="current-password"></div>
+        <input type="password" id="auth-pass" autocomplete="current-password" required></div>
       <button type="submit" class="auth-btn">🔓 כניסה</button>
     </form>
-    <button type="button" id="auth-bio" class="auth-bio-btn">👆 כניסה עם טביעת אצבע / זיהוי פנים</button>
+    <!-- קביעת סיסמה אחרי כניסה מקישור הצטרפות שנשלח ע"י מנהל המערכת -->
+    <form id="pw-form" style="display:none">
+      <div class="auth-sub" id="pw-title">ברוכים הבאים! בחרו סיסמה לכניסה לטופס</div>
+      <div class="auth-field"><label>סיסמה חדשה (לפחות 8 תווים)</label>
+        <input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></div>
+      <div class="auth-field"><label>הקלדה חוזרת של הסיסמה</label>
+        <input type="password" id="pw-again" autocomplete="new-password" minlength="8" required></div>
+      <button type="submit" class="auth-btn">💾 שמירת סיסמה וכניסה</button>
+    </form>
     <div id="auth-err" class="auth-err"></div>
-    <div class="auth-note">לאחר כניסה ראשונה מוצלחת במכשיר זה, תוצע הפעלת כניסה ביומטרית מהירה.</div>
+    <div class="auth-note" id="auth-note">כניסה עם המייל והסיסמה שקבעתם בקישור ההצטרפות. החיבור נשמר במכשיר עד ליציאה.</div>
   </div>
 </div>
 
@@ -272,7 +278,11 @@
         <span class="tag">כל האנרגיה בשבילך</span>
       </div>
     </div>
-    <a href="reports_log.html" class="log-link" target="_blank" rel="noopener">📋 יומן דוחות</a>
+    <div style="display:flex;gap:8px;">
+      <a href="reports_log.html" class="log-link" target="_blank" rel="noopener">📋 יומן דוחות</a>
+      <a href="users.html" id="btn-users" class="log-link" style="display:none">👥 ניהול משתמשים</a>
+      <button type="button" id="btn-logout" class="log-link" style="border:none;cursor:pointer;font-family:inherit;">יציאה</button>
+    </div>
   </div>
 </div>
 <header>
@@ -397,143 +407,130 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="https://unpkg.com/@supabase/supabase-js@2.105.0" crossorigin></script>
+<script src="auth.js"></script>
 <script>
-// ===== אבטחת גישה - משתמש/סיסמה + ביומטרי =====
-// המשתמשים המורשים. הסיסמה שמורה כ-SHA-256 (לא כתובה כאן גלוי).
-const AUTH_USERS = [
-  { user: 'דרור',   hash: 'a2f076754d676b280f6acfdd645b551084161b055f138a68897c17403fddb920' },
-  { user: 'נדב',    hash: '867a14236db605417998771c017d727af4e29b6da2e4cfe6bd162a39f91ac44e' },
-  { user: 'דניאל',  hash: 'a38109705d26e99c914f980e2ac249bc47e5677b59f8e4a19e4de7e3349898d8' },
-  { user: 'שי',     hash: '6b6edfe841920b1c92e7610da18be79abe27c41f91fc7fecf8ed24f2b0e81ab1' },
-  { user: 'חגי',    hash: 'a7722ddcbb02b8eb99c1bffd417546ae873f317e764219b14da9bbb0a959476d' },
-  { user: 'אייל',   hash: '69b157cec0f84e8dcdedda4187d4e670a75daee6504a593edd141efa81cf76b6' },
-  { user: 'ניסן',   hash: 'd7a6a03f09972885533966f60a371fbcbe8cc3875f6537a30ac482387a33266c' },
-  { user: 'ויקי',   hash: '44af9c3ec1c20054fb35ae7d30f8c0b82c8989360d35e60d22d354d204f31ac5' }
-];
-
-(function authInit(){
+// ===== אבטחת גישה - כניסה אמיתית מול השרת (Supabase) =====
+// אין כאן סיסמאות או גיבובים. השרת (offgrid-proxy) בודק בכל פעולה שהמשתמש מחובר
+// ושהוא ברשימת המורשים, ולכן עקיפת המסך בדפדפן לא נותנת גישה לשליחה, ליומן או למחיקה.
+const ogAuth = (function authInit(){
   const gate = document.getElementById('auth-gate');
   const form = document.getElementById('auth-form');
   const errEl = document.getElementById('auth-err');
-  const bioBtn = document.getElementById('auth-bio');
-  const store = (() => { try { return window.localStorage; } catch(e){ return null; } })();
-  const sess  = (() => { try { return window.sessionStorage; } catch(e){ return null; } })();
 
   function unlock(){
     document.body.classList.remove('locked');
     gate.style.display = 'none';
-    if(sess) sess.setItem('og_auth', '1');
+  }
+  function lock(msg){
+    document.body.classList.add('locked');
+    gate.style.display = 'flex';
+    if(msg) showErr(msg); else errEl.style.display = 'none';
   }
   function showErr(msg){ errEl.textContent = msg; errEl.style.display = 'block'; }
 
-  // כבר מזוהה בטאב הזה (רענון עמוד)
-  if(sess && sess.getItem('og_auth') === '1'){ unlock(); return; }
-
-  // SHA-256 ב-JS טהור (עובד בכל סביבה, כולל קובץ מקומי ישן)
-  function sha256(ascii){
-    function rr(v,c){ return (v>>>c)|(v<<(32-c)); }
-    const mathPow=Math.pow, maxWord=mathPow(2,32); let result='';
-    const words=[], asciiBitLength=ascii.length*8;
-    let hash=sha256.h=sha256.h||[], k=sha256.k=sha256.k||[], primeCounter=k.length;
-    const isComposite={};
-    for(let candidate=2; primeCounter<64; candidate++){
-      if(!isComposite[candidate]){
-        for(let i=0;i<313;i+=candidate){ isComposite[i]=candidate; }
-        hash[primeCounter]=(mathPow(candidate,.5)*maxWord)|0;
-        k[primeCounter++]=(mathPow(candidate,1/3)*maxWord)|0;
-      }
-    }
-    ascii+='\x80';
-    while(ascii.length%64-56) ascii+='\x00';
-    for(let i=0;i<ascii.length;i++){
-      const j=ascii.charCodeAt(i); if(j>>8) return null;
-      words[i>>2]|=j<<((3-i)%4)*8;
-    }
-    words[words.length]=(asciiBitLength/maxWord)|0;
-    words[words.length]=asciiBitLength;
-    for(let j=0;j<words.length;){
-      const w=words.slice(j,j+=16), oldHash=hash;
-      hash=hash.slice(0,8);
-      for(let i=0;i<64;i++){
-        const w15=w[i-15], w2=w[i-2];
-        const a=hash[0], e=hash[4];
-        const temp1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]
-          +(w[i]=(i<16)?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);
-        const temp2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));
-        hash=[(temp1+temp2)|0].concat(hash); hash[4]=(hash[4]+temp1)|0;
-      }
-      for(let i=0;i<8;i++){ hash[i]=(hash[i]+oldHash[i])|0; }
-    }
-    for(let i=0;i<8;i++){
-      for(let j=3;j+1;j--){
-        const b=(hash[i]>>(j*8))&255;
-        result+=((b>>4).toString(16))+((b&15).toString(16));
-      }
-    }
-    return result;
+  // רכיב ההתחברות לא נטען (אין רשת / חסימה): הטופס נשאר נעול
+  if(!window.OG){
+    showErr('לא ניתן לטעון את רכיב ההתחברות. בדוק חיבור לאינטרנט ורענן את הדף.');
+    return { lock: lock };
   }
 
-  // המרת סיסמה עם תווים שאינם ASCII ל-UTF-8 לפני גיבוב
-  function hashPassword(p){
-    return sha256(unescape(encodeURIComponent(p)));
+  // בדיקה מול השרת שהמשתמש מחובר ומורשה
+  async function check(){
+    try {
+      const me = await OG.call('whoami');
+      // מסך ניהול המשתמשים מוצג רק לבעלים (ההרשאה נבדקת שוב בשרת)
+      document.getElementById('btn-users').style.display = me.is_owner ? '' : 'none';
+      errEl.style.display = 'none';
+      unlock();
+    } catch(e){
+      if(e.status === 403){
+        await OG.signOut();
+        lock('למשתמש זה אין הרשאה לטופס Off Grid. פנה למנהל המערכת.');
+      } else if(e.status === 401){
+        await OG.signOut();
+        lock('החיבור פג - יש להתחבר מחדש');
+      } else if(!e.status && await OG.hasSession()){
+        // אין רשת (למשל באתר מרוחק): פותחים את הטופס לפי החיבור השמור.
+        // השרת עדיין יבדוק הרשאה בזמן השליחה.
+        unlock();
+      } else {
+        lock('שגיאה בבדיקת ההרשאה: ' + (e.message || e));
+      }
+    }
   }
 
-  form.addEventListener('submit', e => {
+  form.addEventListener('submit', async e => {
     e.preventDefault();
-    const u = document.getElementById('auth-user').value.trim().toLowerCase();
+    const email = document.getElementById('auth-user').value.trim();
     const p = document.getElementById('auth-pass').value;
-    const match = AUTH_USERS.find(a => a.user === u && a.hash === hashPassword(p));
-    if(!match){ showErr('שם משתמש או סיסמה שגויים'); return; }
-    errEl.style.display = 'none';
-    unlock();
-    offerBiometric(u);
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const err = await OG.signIn(email, p);
+      if(err){ showErr(err.message === 'Invalid login credentials' ? 'מייל או סיסמה שגויים' : 'הכניסה נכשלה: ' + err.message); return; }
+      document.getElementById('auth-pass').value = '';
+      await check();
+    } finally {
+      btn.disabled = false;
+    }
   });
 
-  // ===== ביומטרי (WebAuthn) - זמין רק בכתובת https (לא בקובץ מקומי) =====
-  const bioCapable = location.protocol === 'https:' && window.PublicKeyCredential;
+  document.getElementById('btn-logout').addEventListener('click', async () => {
+    await OG.signOut();
+    location.reload();
+  });
 
-  function b64ToBuf(b64){ const s=atob(b64); const a=new Uint8Array(s.length); for(let i=0;i<s.length;i++) a[i]=s.charCodeAt(i); return a.buffer; }
-  function bufToB64(buf){ const a=new Uint8Array(buf); let s=''; for(let i=0;i<a.length;i++) s+=String.fromCharCode(a[i]); return btoa(s); }
-
-  async function offerBiometric(username){
-    if(!bioCapable || !store || store.getItem('og_bio_id')) return;
+  // ---- כניסה מקישור הצטרפות / איפוס: קביעת סיסמה ----
+  const pwForm = document.getElementById('pw-form');
+  function showPwForm(isReset){
+    form.style.display = 'none';
+    document.getElementById('auth-note').style.display = 'none';
+    document.getElementById('pw-title').textContent = isReset
+      ? 'בחרו סיסמה חדשה לכניסה לטופס'
+      : 'ברוכים הבאים! בחרו סיסמה לכניסה לטופס';
+    pwForm.style.display = 'block';
+  }
+  pwForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const a = document.getElementById('pw-new').value;
+    const b = document.getElementById('pw-again').value;
+    if(a.length < 8){ showErr('הסיסמה צריכה להיות באורך 8 תווים לפחות'); return; }
+    if(a !== b){ showErr('שתי הסיסמאות לא זהות'); return; }
+    const btn = pwForm.querySelector('button[type="submit"]');
+    btn.disabled = true;
     try {
-      const avail = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-      if(!avail) return;
-      if(!confirm('להפעיל כניסה מהירה עם טביעת אצבע / זיהוי פנים במכשיר זה?')) return;
-      const challenge = new Uint8Array(32); crypto.getRandomValues(challenge);
-      const userId = new Uint8Array(16); crypto.getRandomValues(userId);
-      const cred = await navigator.credentials.create({ publicKey: {
-        challenge, rp: { name: 'מאורות - נוהל בדיקות Off Grid', id: location.hostname },
-        user: { id: userId, name: username, displayName: username },
-        pubKeyCredParams: [{alg:-7,type:'public-key'},{alg:-257,type:'public-key'}],
-        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
-        timeout: 60000
-      }});
-      if(cred){ store.setItem('og_bio_id', bufToB64(cred.rawId)); }
-    } catch(e){ /* המשתמש ביטל או שאין תמיכה - לא קריטי */ }
-  }
+      const err = await OG.setPassword(a);
+      if(err){ showErr('שמירת הסיסמה נכשלה: ' + err.message); return; }
+      document.getElementById('pw-new').value = '';
+      document.getElementById('pw-again').value = '';
+      pwForm.style.display = 'none';
+      form.style.display = '';
+      document.getElementById('auth-note').style.display = '';
+      await check();
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
-  async function biometricLogin(){
-    const savedId = store && store.getItem('og_bio_id');
-    if(!savedId) return;
-    try {
-      const challenge = new Uint8Array(32); crypto.getRandomValues(challenge);
-      const assertion = await navigator.credentials.get({ publicKey: {
-        challenge, rpId: location.hostname,
-        allowCredentials: [{ id: b64ToBuf(savedId), type: 'public-key' }],
-        userVerification: 'required', timeout: 60000
-      }});
-      if(assertion) unlock();
-    } catch(e){ showErr('הזיהוי הביומטרי נכשל - היכנס עם סיסמה'); }
-  }
+  (async function start(){
+    if(OG.linkError){
+      OG.clearLink();
+      lock('קישור ההצטרפות פג תוקף או כבר נוצל. בקשו ממנהל המערכת קישור חדש.');
+      return;
+    }
+    if(OG.linkType){
+      // הספרייה יוצרת את החיבור מהקישור; ממתינים לה לפני שמנקים את הכתובת
+      const { data } = await OG.sb.auth.getSession();
+      OG.clearLink();
+      if(data && data.session){ showPwForm(OG.linkType === 'recovery'); }
+      else { lock('הקישור לא תקין. בקשו ממנהל המערכת קישור חדש.'); }
+      return;
+    }
+    if(await OG.hasSession()) check();
+  })();
 
-  if(bioCapable && store && store.getItem('og_bio_id')){
-    bioBtn.style.display = 'block';
-    bioBtn.addEventListener('click', biometricLogin);
-    // ניסיון אוטומטי מיד עם פתיחת העמוד
-    biometricLogin();
-  }
+  return { lock: lock };
 })();
 
 // ===== תוכן הטופס (מבוסס על טופס בדיקות PV - Off Grid, 7 עמודים) =====
@@ -1160,10 +1157,9 @@ function buildReportElement(){
   return el;
 }
 
-// ====== הגדרת שליחה אוטומטית ======
-// הדבק כאן את כתובת ה-Webhook מ-Power Automate (טריגר "When a HTTP request is received").
-// כל עוד הערך ריק - הטופס יחזור לשליחה ידנית (העתקת דוח + פתיחת מייל).
-const WEBHOOK_URL = 'https://default9ba4263adca04fee98142848345ecd.30.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/06/workflows/e4c4f37ea7eb4e6d9a63c2ffb49b56ce/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=OGhLpvnqff-MqA-ll488mhHe9cqCOCLJHRjh1GRCitY';
+// ====== שליחה אוטומטית ======
+// הדוח נשלח לפונקציית השרת offgrid-proxy, שבודקת את ההתחברות ומעבירה אותו
+// לתהליך ב-Power Automate. כתובת התהליך והנמענים נקבעים בשרת בלבד.
 
 // בונה מסמך HTML עצמאי מלא של הדוח (לשליחה לשרת שיהפוך אותו ל-PDF)
 function buildReportHTML(){
@@ -1207,13 +1203,7 @@ document.getElementById('btn-send-email').addEventListener('click', async () => 
   const subject = 'דוח בדיקות Off Grid - ' + project + (date ? ' - ' + date : '');
   const filename = 'דוח בדיקות Off Grid - ' + project + '.pdf';
 
-  // ללא Webhook מוגדר: שליחה ידנית
-  if(!WEBHOOK_URL){
-    manualSendFallback(subject, project);
-    return;
-  }
-
-  // עם Webhook: שליחה אוטומטית מלאה דרך Power Automate
+  // שליחה אוטומטית מלאה דרך השרת (Power Automate)
   const orig = btn.textContent;
   btn.textContent = '⌛ שולח דוח...'; btn.disabled = true;
   try {
@@ -1221,26 +1211,24 @@ document.getElementById('btn-send-email').addEventListener('click', async () => 
     const payload = {
       subject: subject,
       filename: filename,
-      recipients: REPORT_RECIPIENTS.join(';'),
       project: project,
       date: date,
       inspector: document.getElementById('signoff-name').value || '',
       verdict: verdictBtnEl ? verdictBtnEl.textContent.trim() : 'לא נקבע',
       html: buildReportHTML()
     };
-    // mode:no-cors + text/plain: מונע preflight ו-CORS מול Power Automate.
-    // התגובה "אטומה" ולא ניתנת לקריאה - לכן אם אין שגיאת רשת מניחים שהשליחה הצליחה.
-    await fetch(WEBHOOK_URL, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify(payload)
-    });
+    // השרת מחזיר הצלחה רק אם התהליך ב-Power Automate קיבל את הדוח
+    await OG.call('submit', { report: payload });
     showToast('✔ הדוח נשלח לשלושת הנמענים');
   } catch(e){
-    // שגיאת רשת אמיתית (אין אינטרנט / כתובת שגויה) - גיבוי ידני
-    showToast('שליחה אוטומטית נכשלה — עוברים לשליחה ידנית');
-    manualSendFallback(subject, project);
+    if(e.status === 401 || e.status === 403){
+      // החיבור פג או שאין הרשאה: מבקשים כניסה מחדש. הטופס נשאר כפי שהוא.
+      ogAuth.lock(e.status === 401 ? 'החיבור פג - התחבר מחדש ושלח שוב' : 'למשתמש זה אין הרשאה לשלוח דוחות');
+    } else {
+      // שגיאת רשת או כשל בשרת - גיבוי ידני
+      showToast('שליחה אוטומטית נכשלה — עוברים לשליחה ידנית');
+      manualSendFallback(subject, project);
+    }
   } finally {
     btn.textContent = orig; btn.disabled = false;
   }
