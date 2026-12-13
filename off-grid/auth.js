@@ -7,6 +7,13 @@
   const SUPABASE_ANON_KEY = 'sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc';
   const FN_URL = SUPABASE_URL + '/functions/v1/offgrid-proxy';
 
+  // קישור הצטרפות / איפוס סיסמה (נשלח ע"י מנהל המערכת): נקרא לפני שהספרייה
+  // מעבדת אותו, כדי לדעת להציג טופס קביעת סיסמה.
+  const hash = String(location.hash || '');
+  const linkType = (/[#&]type=(invite|recovery)(&|$)/.exec(hash) || [])[1] || null;
+  const linkErr = /[#&]error_code=([^&]*)/.exec(hash);
+  const linkError = linkErr ? decodeURIComponent(linkErr[1]) : null;
+
   // מפתח אחסון נפרד, כדי שכניסה/יציאה כאן לא תשפיע על אפליקציות אחרות באותו דומיין
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { storageKey: 'offgrid-auth-token', persistSession: true, autoRefreshToken: true }
@@ -52,5 +59,17 @@
     catch(e){ return false; }
   }
 
-  window.OG = { sb: sb, call: call, signIn: signIn, signOut: signOut, hasSession: hasSession };
+  // קביעת סיסמה אחרי כניסה מקישור הצטרפות
+  async function setPassword(password){
+    const { error } = await sb.auth.updateUser({ password: password });
+    return error || null;
+  }
+
+  // מנקה את הקישור משורת הכתובת (שלא יישאר בהיסטוריה)
+  function clearLink(){
+    try { history.replaceState(null, '', location.pathname + location.search); } catch(e){ /* */ }
+  }
+
+  window.OG = { sb: sb, call: call, signIn: signIn, signOut: signOut, hasSession: hasSession,
+    linkType: linkType, linkError: linkError, setPassword: setPassword, clearLink: clearLink };
 })();

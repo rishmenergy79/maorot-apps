@@ -255,8 +255,17 @@
         <input type="password" id="auth-pass" autocomplete="current-password" required></div>
       <button type="submit" class="auth-btn">🔓 כניסה</button>
     </form>
+    <!-- קביעת סיסמה אחרי כניסה מקישור הצטרפות שנשלח ע"י מנהל המערכת -->
+    <form id="pw-form" style="display:none">
+      <div class="auth-sub" id="pw-title">ברוכים הבאים! בחרו סיסמה לכניסה לטופס</div>
+      <div class="auth-field"><label>סיסמה חדשה (לפחות 8 תווים)</label>
+        <input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></div>
+      <div class="auth-field"><label>הקלדה חוזרת של הסיסמה</label>
+        <input type="password" id="pw-again" autocomplete="new-password" minlength="8" required></div>
+      <button type="submit" class="auth-btn">💾 שמירת סיסמה וכניסה</button>
+    </form>
     <div id="auth-err" class="auth-err"></div>
-    <div class="auth-note">כניסה עם המייל והסיסמה שקיבלתם ממנהל המערכת. החיבור נשמר במכשיר עד ליציאה.</div>
+    <div class="auth-note" id="auth-note">כניסה עם המייל והסיסמה שקבעתם בקישור ההצטרפות. החיבור נשמר במכשיר עד ליציאה.</div>
   </div>
 </div>
 
@@ -271,6 +280,7 @@
     </div>
     <div style="display:flex;gap:8px;">
       <a href="reports_log.html" class="log-link" target="_blank" rel="noopener">📋 יומן דוחות</a>
+      <a href="users.html" id="btn-users" class="log-link" style="display:none">👥 ניהול משתמשים</a>
       <button type="button" id="btn-logout" class="log-link" style="border:none;cursor:pointer;font-family:inherit;">יציאה</button>
     </div>
   </div>
@@ -428,7 +438,9 @@ const ogAuth = (function authInit(){
   // בדיקה מול השרת שהמשתמש מחובר ומורשה
   async function check(){
     try {
-      await OG.call('whoami');
+      const me = await OG.call('whoami');
+      // מסך ניהול המשתמשים מוצג רק לבעלים (ההרשאה נבדקת שוב בשרת)
+      document.getElementById('btn-users').style.display = me.is_owner ? '' : 'none';
       errEl.style.display = 'none';
       unlock();
     } catch(e){
@@ -469,7 +481,54 @@ const ogAuth = (function authInit(){
     location.reload();
   });
 
-  OG.hasSession().then(has => { if(has) check(); });
+  // ---- כניסה מקישור הצטרפות / איפוס: קביעת סיסמה ----
+  const pwForm = document.getElementById('pw-form');
+  function showPwForm(isReset){
+    form.style.display = 'none';
+    document.getElementById('auth-note').style.display = 'none';
+    document.getElementById('pw-title').textContent = isReset
+      ? 'בחרו סיסמה חדשה לכניסה לטופס'
+      : 'ברוכים הבאים! בחרו סיסמה לכניסה לטופס';
+    pwForm.style.display = 'block';
+  }
+  pwForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const a = document.getElementById('pw-new').value;
+    const b = document.getElementById('pw-again').value;
+    if(a.length < 8){ showErr('הסיסמה צריכה להיות באורך 8 תווים לפחות'); return; }
+    if(a !== b){ showErr('שתי הסיסמאות לא זהות'); return; }
+    const btn = pwForm.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const err = await OG.setPassword(a);
+      if(err){ showErr('שמירת הסיסמה נכשלה: ' + err.message); return; }
+      document.getElementById('pw-new').value = '';
+      document.getElementById('pw-again').value = '';
+      pwForm.style.display = 'none';
+      form.style.display = '';
+      document.getElementById('auth-note').style.display = '';
+      await check();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  (async function start(){
+    if(OG.linkError){
+      OG.clearLink();
+      lock('קישור ההצטרפות פג תוקף או כבר נוצל. בקשו ממנהל המערכת קישור חדש.');
+      return;
+    }
+    if(OG.linkType){
+      // הספרייה יוצרת את החיבור מהקישור; ממתינים לה לפני שמנקים את הכתובת
+      const { data } = await OG.sb.auth.getSession();
+      OG.clearLink();
+      if(data && data.session){ showPwForm(OG.linkType === 'recovery'); }
+      else { lock('הקישור לא תקין. בקשו ממנהל המערכת קישור חדש.'); }
+      return;
+    }
+    if(await OG.hasSession()) check();
+  })();
 
   return { lock: lock };
 })();

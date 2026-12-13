@@ -16,7 +16,22 @@
 // and the user must be listed in public.offgrid_users. "delete" also needs
 // offgrid_users.is_admin = true.
 //
-// Request:  POST { "action": "whoami" | "submit" | "list" | "delete", ... }
+// User management ("users_*" actions) is for the owner only
+// (offgrid_users.is_owner = true). It uses the service role key, which Supabase
+// puts in every Edge Function's environment. The project has no mail server,
+// so invitations are not emailed: the function returns a one-time join link
+// (Supabase invite or recovery link) and the owner sends it himself.
+//   users_list                          -> { users: [...] }
+//   users_add     { email, name, is_admin } -> { user_id, link, existing }
+//   users_link    { user_id }           -> { link }   (new join / reset link)
+//   users_set_admin { user_id, is_admin }
+//   users_remove  { user_id }           (removes from the allowlist only; the
+//                                        sign-in account is shared with other
+//                                        apps in this project and is kept)
+// Optional: OFFGRID_APP_URL, where join links land (default below). It must
+// be in Auth > URL Configuration > Redirect URLs.
+//
+// Request:  POST { "action": "whoami" | "submit" | "list" | "delete" | "users_*", ... }
 //   submit: { "report": { subject, filename, project, date, inspector, verdict, html } }
 //   delete: { "id": string, "fileId": string }
 // Response: JSON { ok: boolean, ... }. Upstream (Power Automate) success keeps
@@ -26,6 +41,10 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const APP_URL = Deno.env.get("OFFGRID_APP_URL") ??
+  "https://rishmenergy79.github.io/maorot-apps/off-grid/";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const ALLOWED_ORIGINS = (Deno.env.get("OFFGRID_ALLOWED_ORIGINS") ??
   "https://rishmenergy79.github.io")
@@ -69,6 +88,39 @@ function okStatus(s: number): number {
 
 function str(v: unknown, max: number): string {
   return String(v ?? "").slice(0, max);
+}
+
+// Service-role client, used only by the owner's user-management actions.
+function adminClient() {
+  return createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+// A one-time link that lets the person set their own password.
+// New address: invite link (creates the sign-in account). Existing account:
+// password-reset link. Nothing is emailed.
+async function joinLink(
+  admin: ReturnType<typeof adminClient>,
+  email: string,
+): Promise<{ link: string; userId: string; existing: boolean }> {
+  const inv = await admin.auth.admin.generateLink({
+    type: "invite",
+    email,
+    options: { redirectTo: APP_URL },
+  });
+  if (!inv.error && inv.data?.properties?.action_link && inv.data.user) {
+    return { link: inv.data.properties.action_link, userId: inv.data.user.id, existing: false };
+  }
+  const rec = await admin.auth.admin.generateLink({
+    type: "recovery",
+    email,
+    options: { redirectTo: APP_URL },
+  });
+  if (rec.error || !rec.data?.properties?.action_link || !rec.data.user) {
+    throw new Error("link_failed: " + (rec.error?.message ?? inv.error?.message ?? "unknown"));
+  }
+  return { link: rec.data.properties.action_link, userId: rec.data.user.id, existing: true };
 }
 
 async function upstream(
@@ -119,7 +171,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // only their own row, so no service-role key is needed here.
   const { data: member, error: memberErr } = await supa
     .from("offgrid_users")
-    .select("is_admin, display_name")
+    .select("is_admin, is_owner, display_name")
     .eq("user_id", user.id)
     .maybeSingle();
   if (memberErr) {
@@ -128,6 +180,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   if (!member) return json(req, 403, { ok: false, error: "not_allowed" });
   const isAdmin = member.is_admin === true;
+  const isOwner = member.is_owner === true;
 
   // ---- 3. Parse the request ----
   const len = Number(req.headers.get("Content-Length") ?? "0");
@@ -157,6 +210,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           email: user.email ?? "",
           display_name: member.display_name ?? "",
           is_admin: isAdmin,
+          is_owner: isOwner,
         });
       }
 
@@ -231,12 +285,96 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return json(req, okStatus(up.status), { ok: true, upstream_status: up.status });
       }
 
+      case "users_list":
+      case "users_add":
+      case "users_link":
+      case "users_set_admin":
+      case "users_remove": {
+        if (!isOwner) {
+          log(false, { reason: "not_owner" });
+          return json(req, 403, { ok: false, error: "owner_only" });
+        }
+        if (!SERVICE_KEY) return json(req, 500, { ok: false, error: "not_configured" });
+        const admin = adminClient();
+
+        if (action === "users_list") {
+          const { data: rows, error } = await admin
+            .from("offgrid_users")
+            .select("user_id, email, display_name, is_admin, is_owner, created_at")
+            .order("created_at", { ascending: true });
+          if (error) throw new Error("list_failed: " + error.message);
+          const users = [];
+          for (const r of rows ?? []) {
+            const { data: u } = await admin.auth.admin.getUserById(r.user_id);
+            users.push({
+              ...r,
+              joined: !!u?.user?.last_sign_in_at,
+              last_sign_in_at: u?.user?.last_sign_in_at ?? null,
+            });
+          }
+          return json(req, 200, { ok: true, users });
+        }
+
+        if (action === "users_add") {
+          const email = str(body.email, 200).trim().toLowerCase();
+          const name = str(body.name, 100).trim();
+          if (!EMAIL_RE.test(email)) return json(req, 400, { ok: false, error: "bad_email" });
+          if (!name) return json(req, 400, { ok: false, error: "missing_name" });
+          const { link, userId, existing } = await joinLink(admin, email);
+          const { data: prev } = await admin
+            .from("offgrid_users").select("is_owner").eq("user_id", userId).maybeSingle();
+          const row = {
+            user_id: userId,
+            email,
+            display_name: name,
+            // the owner always keeps delete rights
+            is_admin: prev?.is_owner === true ? true : body.is_admin === true,
+          };
+          const { error } = await admin.from("offgrid_users").upsert(row, { onConflict: "user_id" });
+          if (error) throw new Error("save_failed: " + error.message);
+          log(true, { target: userId, existing });
+          return json(req, 200, { ok: true, user_id: userId, link, existing });
+        }
+
+        const targetId = str(body.user_id, 64);
+        const { data: target } = await admin
+          .from("offgrid_users").select("user_id, email, is_owner").eq("user_id", targetId).maybeSingle();
+        if (!target) return json(req, 404, { ok: false, error: "no_such_user" });
+
+        if (action === "users_link") {
+          const { link } = await joinLink(admin, String(target.email ?? ""));
+          log(true, { target: targetId });
+          return json(req, 200, { ok: true, link });
+        }
+
+        if (target.is_owner === true) {
+          return json(req, 400, { ok: false, error: "owner_locked" });
+        }
+
+        if (action === "users_set_admin") {
+          const { error } = await admin.from("offgrid_users")
+            .update({ is_admin: body.is_admin === true }).eq("user_id", targetId);
+          if (error) throw new Error("save_failed: " + error.message);
+          log(true, { target: targetId, is_admin: body.is_admin === true });
+          return json(req, 200, { ok: true });
+        }
+
+        // users_remove
+        const { error } = await admin.from("offgrid_users").delete().eq("user_id", targetId);
+        if (error) throw new Error("remove_failed: " + error.message);
+        log(true, { target: targetId, removed: true });
+        return json(req, 200, { ok: true });
+      }
+
       default:
         return json(req, 400, { ok: false, error: "unknown_action" });
     }
   } catch (e) {
     const timeout = e instanceof DOMException && e.name === "TimeoutError";
     console.error("offgrid-proxy error", action, timeout ? "timeout" : String(e));
+    if (!timeout && action.startsWith("users_")) {
+      return json(req, 500, { ok: false, error: "users_failed" });
+    }
     return json(req, timeout ? 504 : 502, {
       ok: false,
       error: timeout ? "upstream_timeout" : "upstream_unreachable",

@@ -2,8 +2,9 @@
 -- Project: yajugfebxmehsiegoutp (same project as taom-techni / maintenance).
 --
 -- Used by the Edge Function supabase/functions/offgrid-proxy, which reads the
--- caller's own row with the caller's own token. The table is never written
--- from the browser: rows are added by an admin in the SQL editor.
+-- caller's own row with the caller's own token. The browser never writes the
+-- table: rows are added by the owner through offgrid-proxy (service role,
+-- owner-only actions) or by an admin in the SQL editor.
 
 create table if not exists public.offgrid_users (
   user_id      uuid primary key references auth.users (id) on delete cascade,
@@ -49,4 +50,20 @@ grant select on public.offgrid_users to authenticated;
 --
 -- Check:
 -- select u.email, o.display_name, o.is_admin from public.offgrid_users o join auth.users u on u.id = o.user_id order by 1;
+-- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- Owner (super-admin): the one person who may add, remove and re-invite users
+-- from the app's "ניהול משתמשים" screen (users.html, via offgrid-proxy).
+-- Run after the table exists. Safe to run more than once.
+alter table public.offgrid_users
+  add column if not exists is_owner boolean not null default false;
+
+update public.offgrid_users
+   set is_owner = true, is_admin = true
+ where lower(email) = 'pv@menergy.co.il';
+
+-- Join links land on the app. In the dashboard, add this address under
+-- Authentication > URL Configuration > Redirect URLs:
+--   https://rishmenergy79.github.io/maorot-apps/off-grid/
 -- ---------------------------------------------------------------------------
