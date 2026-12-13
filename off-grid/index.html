@@ -1213,20 +1213,23 @@ function buildReportHTML(){
 }
 
 // שליחה ידנית (גיבוי): העתקת הדוח + פתיחת מייל קצר לשלושת הנמענים
-function manualSendFallback(subject, project){
-  copyText(buildSummaryText(), null);
-  const body =
-    'שלום,\n\nמצורף דוח בדיקות Off Grid (' + project + ').\n\n' +
-    '======================================\n' +
-    'הדוח המלא הועתק ללוח.\n' +
-    'יש להדביק אותו כאן בגוף ההודעה (הדבקה / Ctrl+V) לפני השליחה.\n' +
-    '======================================';
+function manualSendFallback(subject, project, link){
+  const hasLink = typeof link === 'string' && link.startsWith('https://');
+  if(!hasLink) copyText(buildSummaryText(), null);
+  const body = hasLink
+    ? 'שלום,\n\nדוח בדיקות Off Grid (' + project + ') נשמר ביומן.\n' +
+      'להורדת הדוח (הקישור בתוקף 7 ימים):\n' + link + '\n'
+    : 'שלום,\n\nמצורף דוח בדיקות Off Grid (' + project + ').\n\n' +
+      '======================================\n' +
+      'הדוח המלא הועתק ללוח.\n' +
+      'יש להדביק אותו כאן בגוף ההודעה (הדבקה / Ctrl+V) לפני השליחה.\n' +
+      '======================================';
   const mailto = 'mailto:' + REPORT_RECIPIENTS.join(',') +
     '?cc=' + REPORT_CC.join(',') +
     '&subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
   const m = document.createElement('a'); m.href = mailto;
   document.body.appendChild(m); m.click(); setTimeout(()=>m.remove(),100);
-  showToast('הדוח הועתק ללוח ונפתח מייל — הדבק אותו בגוף ההודעה');
+  showToast(hasLink ? 'נפתח מייל עם קישור לדוח — לחץ שלח' : 'הדוח הועתק ללוח ונפתח מייל — הדבק אותו בגוף ההודעה');
 }
 
 document.getElementById('btn-send-email').addEventListener('click', async () => {
@@ -1268,7 +1271,7 @@ document.getElementById('btn-send-email').addEventListener('click', async () => 
       showToast('✔ הדוח נשמר ביומן ונשלח לשלושת הנמענים');
     } else {
       showToast('הדוח נשמר ביומן, אבל המייל לא נשלח — עוברים לשליחה ידנית');
-      manualSendFallback(subject, project);
+      manualSendFallback(subject, project, res && res.link);
     }
   } catch(e){
     if(e.status === 401 || e.status === 403){
