@@ -240,7 +240,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: JSON.stringify(payload),
         }, SUBMIT_TIMEOUT_MS);
-        log(up.ok, { upstream_status: up.status });
+        log(up.ok, { upstream_status: up.status, ...(up.ok ? {} : { upstream_body: up.text.slice(0, 400) }) });
         if (!up.ok) {
           return json(req, 502, { ok: false, error: "upstream_failed", upstream_status: up.status });
         }
@@ -252,7 +252,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (!url) return json(req, 500, { ok: false, error: "not_configured" });
         const up = await upstream(url, { method: "GET" }, OTHER_TIMEOUT_MS);
         if (!up.ok) {
-          log(false, { upstream_status: up.status });
+          log(false, { upstream_status: up.status, upstream_body: up.text.slice(0, 400) });
           return json(req, 502, { ok: false, error: "upstream_failed", upstream_status: up.status });
         }
         let data: unknown;
@@ -278,7 +278,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         const target = url + "&id=" + encodeURIComponent(id) +
           "&fileId=" + encodeURIComponent(fileId);
         const up = await upstream(target, { method: "GET" }, OTHER_TIMEOUT_MS);
-        log(up.ok, { upstream_status: up.status, id });
+        log(up.ok, { upstream_status: up.status, id, ...(up.ok ? {} : { upstream_body: up.text.slice(0, 400) }) });
         if (!up.ok) {
           return json(req, 502, { ok: false, error: "upstream_failed", upstream_status: up.status });
         }
