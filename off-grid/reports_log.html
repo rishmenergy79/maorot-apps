@@ -72,9 +72,40 @@
   .spinner{display:inline-block;width:14px;height:14px;border:2px solid #cfe6f3;border-top-color:var(--brand);
     border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle;margin-left:6px;}
   @keyframes spin{to{transform:rotate(360deg);}}
+  /* ===== מסך כניסה ===== */
+  #auth-gate{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;
+    align-items:center;justify-content:center;padding:20px;}
+  .auth-card{background:#fff;border:1px solid var(--line);border-radius:16px;
+    box-shadow:0 8px 30px rgba(20,40,55,.12);padding:28px 24px;width:100%;max-width:360px;text-align:center;}
+  .auth-card h2{margin:4px 0 2px;font-size:18px;color:var(--brand-dark);}
+  .auth-card .auth-sub{font-size:12.5px;color:var(--ink-soft);margin-bottom:18px;}
+  .auth-field{text-align:right;margin-bottom:11px;}
+  .auth-field label{display:block;font-size:12px;color:var(--ink-soft);font-weight:600;margin-bottom:4px;}
+  .auth-field input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
+    font-size:15px;font-family:inherit;background:#fbfbfc;}
+  .auth-btn{width:100%;padding:13px;border:none;border-radius:10px;background:var(--brand);
+    color:#fff;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;margin-top:4px;}
+  .auth-err{color:var(--bad);font-size:12.5px;margin-top:10px;display:none;}
+  body.locked > :not(#auth-gate){filter:blur(4px);pointer-events:none;user-select:none;}
 </style>
 </head>
-<body>
+<body class="locked">
+
+<!-- מסך כניסה - היומן נעול עד הזדהות; השרת בודק הרשאה בכל בקשה -->
+<div id="auth-gate">
+  <div class="auth-card">
+    <h2>יומן דוחות Off Grid</h2>
+    <div class="auth-sub">גישה לבודקים מורשים בלבד - נא להזדהות</div>
+    <form id="auth-form">
+      <div class="auth-field"><label>מייל</label>
+        <input type="email" id="auth-user" autocomplete="username" inputmode="email" autocapitalize="none" required></div>
+      <div class="auth-field"><label>סיסמה</label>
+        <input type="password" id="auth-pass" autocomplete="current-password" required></div>
+      <button type="submit" class="auth-btn">🔓 כניסה</button>
+    </form>
+    <div id="auth-err" class="auth-err"></div>
+  </div>
+</div>
 
 <div class="brandbar">
   <div class="brandbar-inner">
@@ -97,11 +128,6 @@
 
 <div class="wrap">
 
-  <div id="config-warning" class="config-warn" style="display:none;">
-    יומן הדוחות עדיין לא חובר. יש להשלים את הקמת ה-Webhooks ולעדכן את הכתובות
-    <code>LIST_WEBHOOK_URL</code> ו-<code>DELETE_WEBHOOK_URL</code> בראש קובץ זה.
-  </div>
-
   <div class="card">
     <div class="toolbar">
       <div class="left" id="count-label">טוען...</div>
@@ -123,12 +149,13 @@
 
 </div>
 
+<script src="https://unpkg.com/@supabase/supabase-js@2.105.0" crossorigin></script>
+<script src="auth.js"></script>
 <script>
-// ==== כתובות ה-Webhooks של יומן הדוחות (Power Automate) ====
-// יש למלא אותן לאחר הקמת שני ה-Flows הנוספים (ראה מדריך ההקמה).
-// כל עוד ריקות - העמוד מציג אזהרת קונפיגורציה במקום רשימה.
-const LIST_WEBHOOK_URL = 'https://default9ba4263adca04fee98142848345ecd.30.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/07/workflows/da5fe3530d5441cf99ed7c748d1b8916/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=hbHwLyTLRK3LU6DDxXz1jDFtjUu30l2DTf-PiGn9ato';
-const DELETE_WEBHOOK_URL = 'https://default9ba4263adca04fee98142848345ecd.30.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/03/workflows/ab48430d0804482f893e54b5dc0f10f9/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=dWA8dUZJfGGk1HcAhpiLy6pQ52plM0zpRdYvi-vF224';
+// ==== יומן הדוחות ====
+// הרשימה והמחיקה עוברות דרך פונקציית השרת offgrid-proxy (ראה auth.js).
+// כתובות תהליכי ה-Power Automate שמורות בשרת בלבד. מחיקה מותרת רק למנהלים,
+// והשרת אוכף זאת גם אם הכפתור מוצג.
 
 const tableWrap = document.getElementById('table-wrap');
 const countLabel = document.getElementById('count-label');
@@ -140,6 +167,7 @@ const confirmCount = document.getElementById('confirm-count');
 
 let rows = [];
 let selected = new Set();
+let canDelete = false;   // נקבע לפי תשובת השרת (is_admin)
 
 function esc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -161,14 +189,14 @@ function renderTable(){
   btnDelete.disabled = selected.size === 0;
 
   let html = '<table><thead><tr>' +
-    '<th class="chk"><input type="checkbox" id="chk-all"></th>' +
+    (canDelete ? '<th class="chk"><input type="checkbox" id="chk-all"></th>' : '') +
     '<th>תאריך</th><th>פרויקט</th><th>בודק</th><th>מסקנה</th><th>קובץ</th>' +
     '</tr></thead><tbody>';
   rows.forEach(r => {
     const isSel = selected.has(r.id);
     const verdictClass = /עבר|✔/.test(r.verdict || '') ? 'verdict-pass' : (/נדרש|✖/.test(r.verdict||'') ? 'verdict-fail' : '');
     html += `<tr class="${isSel?'selected':''}" data-id="${esc(r.id)}">` +
-      `<td class="chk"><input type="checkbox" class="row-chk" data-id="${esc(r.id)}" ${isSel?'checked':''}></td>` +
+      (canDelete ? `<td class="chk"><input type="checkbox" class="row-chk" data-id="${esc(r.id)}" ${isSel?'checked':''}></td>` : '') +
       `<td>${esc(r.date)}</td>` +
       `<td>${esc(r.project)}</td>` +
       `<td>${esc(r.inspector)}</td>` +
@@ -178,6 +206,7 @@ function renderTable(){
   });
   html += '</tbody></table>';
   tableWrap.innerHTML = html;
+  if(!canDelete) return;
 
   document.getElementById('chk-all').checked = selected.size === rows.length;
   document.getElementById('chk-all').addEventListener('change', function(){
@@ -195,19 +224,10 @@ function renderTable(){
 }
 
 async function loadReports(preserveStatus){
-  if(!LIST_WEBHOOK_URL){
-    document.getElementById('config-warning').style.display = 'block';
-    countLabel.textContent = '';
-    tableWrap.innerHTML = '';
-    return;
-  }
-  document.getElementById('config-warning').style.display = 'none';
   if(!preserveStatus) setStatus('טוען יומן דוחות...', 'info');
   btnRefresh.disabled = true;
   try {
-    const res = await fetch(LIST_WEBHOOK_URL, { method: 'GET' });
-    if(!res.ok) throw new Error('שגיאת שרת: ' + res.status);
-    const data = await res.json();
+    const data = (await OG.call('list')).data;
     rows = (Array.isArray(data) ? data : (data.value || [])).map(r => ({
       id: r.id ?? r['מזהה'] ?? '',
       date: r.date ?? r['תאריך'] ?? '',
@@ -221,7 +241,8 @@ async function loadReports(preserveStatus){
     if(!preserveStatus) setStatus('', '');
     renderTable();
   } catch(e){
-    setStatus('שגיאה בטעינת היומן: ' + (e.message || e) + '. ודא שכתובת LIST_WEBHOOK_URL תקינה והזרימה פעילה.', 'err');
+    if(e.status === 401 || e.status === 403){ ogAuth.lock(e.status === 401 ? 'החיבור פג - יש להתחבר מחדש' : 'למשתמש זה אין הרשאה ליומן'); }
+    setStatus('שגיאה בטעינת היומן: ' + (e.message || e) + '.', 'err');
     tableWrap.innerHTML = '';
     countLabel.textContent = '';
   } finally {
@@ -229,7 +250,7 @@ async function loadReports(preserveStatus){
   }
 }
 
-btnRefresh.addEventListener('click', loadReports);
+btnRefresh.addEventListener('click', () => loadReports());
 
 btnDelete.addEventListener('click', () => {
   if(!selected.size) return;
@@ -243,8 +264,8 @@ document.getElementById('confirm-no').addEventListener('click', () => {
 
 document.getElementById('confirm-yes').addEventListener('click', async () => {
   confirmBar.style.display = 'none';
-  if(!DELETE_WEBHOOK_URL){
-    setStatus('כתובת DELETE_WEBHOOK_URL אינה מוגדרת - לא ניתן למחוק.', 'err');
+  if(!canDelete){
+    setStatus('מחיקה מותרת למנהלים בלבד.', 'err');
     return;
   }
   const idsToDelete = rows.filter(r => selected.has(r.id));
@@ -253,9 +274,7 @@ document.getElementById('confirm-yes').addEventListener('click', async () => {
   let failCount = 0;
   for(const r of idsToDelete){
     try {
-      const url = DELETE_WEBHOOK_URL + '&id=' + encodeURIComponent(r.id) + '&fileId=' + encodeURIComponent(r.fileId || '');
-      const res = await fetch(url, { method: 'GET' });
-      if(!res.ok) throw new Error('status ' + res.status);
+      await OG.call('delete', { id: String(r.id), fileId: String(r.fileId || '') });
     } catch(e){
       failCount++;
     }
@@ -268,7 +287,50 @@ document.getElementById('confirm-yes').addEventListener('click', async () => {
   await loadReports(true);
 });
 
-loadReports();
+// ===== כניסה =====
+const ogAuth = (function authInit(){
+  const gate = document.getElementById('auth-gate');
+  const form = document.getElementById('auth-form');
+  const errEl = document.getElementById('auth-err');
+  function showErr(msg){ errEl.textContent = msg; errEl.style.display = 'block'; }
+  function unlock(){ document.body.classList.remove('locked'); gate.style.display = 'none'; }
+  function lock(msg){
+    document.body.classList.add('locked'); gate.style.display = 'flex';
+    if(msg) showErr(msg); else errEl.style.display = 'none';
+  }
+  if(!window.OG){
+    showErr('לא ניתן לטעון את רכיב ההתחברות. בדוק חיבור לאינטרנט ורענן את הדף.');
+    return { lock: lock };
+  }
+  async function enter(){
+    try {
+      const me = await OG.call('whoami');
+      canDelete = me.is_admin === true;
+      btnDelete.style.display = canDelete ? '' : 'none';
+      errEl.style.display = 'none';
+      unlock();
+      loadReports();
+    } catch(e){
+      if(e.status === 401 || e.status === 403){ await OG.signOut(); }
+      lock(e.status === 403 ? 'למשתמש זה אין הרשאה ליומן הדוחות.' :
+           e.status === 401 ? 'החיבור פג - יש להתחבר מחדש' :
+           'שגיאה בבדיקת ההרשאה: ' + (e.message || e));
+    }
+  }
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const err = await OG.signIn(document.getElementById('auth-user').value.trim(), document.getElementById('auth-pass').value);
+      if(err){ showErr(err.message === 'Invalid login credentials' ? 'מייל או סיסמה שגויים' : 'הכניסה נכשלה: ' + err.message); return; }
+      document.getElementById('auth-pass').value = '';
+      await enter();
+    } finally { btn.disabled = false; }
+  });
+  OG.hasSession().then(has => { if(has) enter(); });
+  return { lock: lock };
+})();
 
 if('serviceWorker' in navigator && location.protocol === 'https:'){
   window.addEventListener('load', () => {
