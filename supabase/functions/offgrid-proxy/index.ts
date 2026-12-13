@@ -9,6 +9,7 @@
 //                            until a domain is verified)
 //   OFFGRID_RECIPIENTS       ';'-separated report recipients (server decides, the
 //                            client cannot choose where mail goes)
+//   OFFGRID_CC               ';'-separated copy recipients (default pv@)
 //   OFFGRID_ALLOWED_ORIGINS  ','-separated browser origins allowed by CORS
 //
 // Every call needs a valid Supabase user session (Authorization: Bearer <jwt>)
@@ -55,6 +56,8 @@ const ALLOWED_ORIGINS = (Deno.env.get("OFFGRID_ALLOWED_ORIGINS") ??
 // Same three addresses the form has always used.
 const RECIPIENTS = Deno.env.get("OFFGRID_RECIPIENTS") ??
   "dror@menergy.co.il;eng@menergy.co.il;Tiful@menergy.co.il";
+// Copy of every report (Nadav asked on 2026-12-13).
+const CC = Deno.env.get("OFFGRID_CC") ?? "pv@menergy.co.il";
 
 const MAX_BODY_BYTES = 30 * 1024 * 1024; // reports carry base64 photos
 const MAIL_TIMEOUT_MS = 60_000;
@@ -154,12 +157,14 @@ async function sendMail(opts: {
   if (!RESEND_KEY) return "no_resend_key";
   const to = RECIPIENTS.split(/[;,]/).map((x) => x.trim()).filter((x) => EMAIL_RE.test(x));
   if (!to.length) return "no_recipients";
+  const cc = CC.split(/[;,]/).map((x) => x.trim()).filter((x) => EMAIL_RE.test(x));
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: `דוחות Off Grid מאורות <${FROM_EMAIL}>`,
       to,
+      cc: cc.length ? cc : undefined,
       subject: opts.subject,
       html: opts.html,
       attachments: opts.attachment ? [opts.attachment] : undefined,
