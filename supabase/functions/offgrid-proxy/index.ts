@@ -332,7 +332,13 @@ ${extra}<p style="color:#888;font-size:12px">נשלח אוטומטית מטופ�
           mail_error: mailErr,
         }).eq("id", id);
         log(!mailErr, { id, mail: mailErr ? "failed" : "sent", ...(mailErr ? { mail_error: mailErr } : {}) });
-        return json(req, 200, { ok: true, id, mail: mailErr ? "failed" : "sent" });
+        // When the mail fails the form opens a manual mail; give it a 7-day link to the saved file.
+        let link = "";
+        if (mailErr) {
+          const sig = await admin.storage.from(BUCKET).createSignedUrl(path, 7 * 24 * 3600);
+          link = sig.data?.signedUrl ?? "";
+        }
+        return json(req, 200, { ok: true, id, mail: mailErr ? "failed" : "sent", ...(link ? { link } : {}) });
       }
 
       case "list": {
