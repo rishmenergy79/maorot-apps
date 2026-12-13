@@ -390,7 +390,7 @@
         <span class="rlist">dror@menergy.co.il, eng@menergy.co.il, Tiful@menergy.co.il</span>
       </div>
       <button type="button" id="btn-send-email" class="email-send-btn">✉ שליחת הדוח</button>
-      <div class="email-hint">לאחר חיבור השירות (Power Automate): לחיצה אחת שולחת אוטומטית PDF לשלושת הנמענים. עד אז — לחיצה מעתיקה את הדוח ופותחת מייל מוכן.</div>
+      <div class="email-hint">לחיצה אחת שומרת את הדוח ביומן ושולחת PDF לשלושת הנמענים. אם המייל לא יוצא — נפתח מייל מוכן לשליחה ידנית.</div>
     </div>
     <div class="disclaimer">
       הבדיקות החשמליות יבוצעו במכשירי מדידה שעברו כיול במעבדה מוסמכת בשנה האחרונה; טווח הסטייה של מכשירי המדידה לא יעלה על 2%. מסמך זה הוא רשימת תיוג לסיוע בבדיקה ואינו מהווה תחליף לבדיקת חשמלאי/בודק מוסמך ולעמידה בתקנים הרלוונטיים (לרבות ת"י 981 ותקנות החשמל התקפות).
@@ -408,6 +408,8 @@
 <div class="toast" id="toast"></div>
 
 <script src="https://unpkg.com/@supabase/supabase-js@2.105.0" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin></script>
 <script src="auth.js"></script>
 <script>
 // ===== אבטחת גישה - כניסה אמיתית מול השרת (Supabase) =====
@@ -1072,7 +1074,7 @@ document.getElementById('btn-copy').addEventListener('click', () => {
 });
 
 // שליחת הדוח למיילים הקבועים
-// כתובות הנמענים - לתצוגה ולגיבוי הידני. השליחה האוטומטית נשלטת ע"י הזרימה ב-Power Automate.
+// כתובות הנמענים - לתצוגה ולגיבוי הידני. השליחה האוטומטית נשלטת ע"י השרת (offgrid-proxy).
 const REPORT_RECIPIENTS = ['dror@menergy.co.il', 'eng@menergy.co.il', 'Tiful@menergy.co.il'];
 const LOGO_SVG = '<svg width="54" height="54" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">' +
   '<path d="M96 30 A46 46 0 1 0 104 66" stroke="#f5a623" stroke-width="5" stroke-linecap="round"/>' +
@@ -1158,8 +1160,44 @@ function buildReportElement(){
 }
 
 // ====== שליחה אוטומטית ======
-// הדוח נשלח לפונקציית השרת offgrid-proxy, שבודקת את ההתחברות ומעבירה אותו
-// לתהליך ב-Power Automate. כתובת התהליך והנמענים נקבעים בשרת בלבד.
+// הדוח הופך ל-PDF בדפדפן ונשלח לפונקציית השרת offgrid-proxy, ששומרת אותו
+// בסופבייס (יומן הדוחות) ושולחת אותו במייל. הנמענים נקבעים בשרת בלבד.
+
+// מפיק PDF מהדוח ומחזיר אותו כ-base64. מחזיר null אם הדפדפן לא הצליח.
+async function buildReportPdfBase64(){
+  if(!window.html2canvas || !window.jspdf) return null;
+  const holder = document.createElement('div');
+  holder.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff;';
+  const el = buildReportElement();
+  holder.appendChild(el);
+  document.body.appendChild(holder);
+  try {
+    const canvas = await window.html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4', compress: true });
+    const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+    const margin = 20, uw = pw - margin * 2, uh = ph - margin * 2;
+    // כמה פיקסלים של הקנבס נכנסים בעמוד אחד
+    const pxPerPage = Math.floor(canvas.width * uh / uw);
+    let y = 0, first = true;
+    while(y < canvas.height){
+      const h = Math.min(pxPerPage, canvas.height - y);
+      const part = document.createElement('canvas');
+      part.width = canvas.width; part.height = h;
+      part.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      if(!first) pdf.addPage();
+      pdf.addImage(part.toDataURL('image/jpeg', 0.85), 'JPEG', margin, margin, uw, h * uw / canvas.width);
+      first = false; y += h;
+    }
+    const uri = pdf.output('datauristring');
+    return uri.slice(uri.indexOf(',') + 1);
+  } catch(e){
+    console.warn('PDF failed', e);
+    return null;
+  } finally {
+    holder.remove();
+  }
+}
 
 // בונה מסמך HTML עצמאי מלא של הדוח (לשליחה לשרת שיהפוך אותו ל-PDF)
 function buildReportHTML(){
@@ -1203,9 +1241,9 @@ document.getElementById('btn-send-email').addEventListener('click', async () => 
   const subject = 'דוח בדיקות Off Grid - ' + project + (date ? ' - ' + date : '');
   const filename = 'דוח בדיקות Off Grid - ' + project + '.pdf';
 
-  // שליחה אוטומטית מלאה דרך השרת (Power Automate)
+  // שליחה אוטומטית מלאה דרך השרת (שמירה בסופבייס + מייל)
   const orig = btn.textContent;
-  btn.textContent = '⌛ שולח דוח...'; btn.disabled = true;
+  btn.textContent = '⌛ מכין PDF...'; btn.disabled = true;
   try {
     const verdictBtnEl = document.querySelector('.verdict-btn.active');
     const payload = {
@@ -1214,12 +1252,18 @@ document.getElementById('btn-send-email').addEventListener('click', async () => 
       project: project,
       date: date,
       inspector: document.getElementById('signoff-name').value || '',
-      verdict: verdictBtnEl ? verdictBtnEl.textContent.trim() : 'לא נקבע',
-      html: buildReportHTML()
+      verdict: verdictBtnEl ? verdictBtnEl.textContent.trim() : 'לא נקבע'
     };
-    // השרת מחזיר הצלחה רק אם התהליך ב-Power Automate קיבל את הדוח
-    await OG.call('submit', { report: payload });
-    showToast('✔ הדוח נשלח לשלושת הנמענים');
+    const pdf = await buildReportPdfBase64();
+    if(pdf) payload.pdf = pdf; else payload.html = buildReportHTML();
+    btn.textContent = '⌛ שולח דוח...';
+    const res = await OG.call('submit', { report: payload });
+    if(res && res.mail === 'sent'){
+      showToast('✔ הדוח נשמר ביומן ונשלח לשלושת הנמענים');
+    } else {
+      showToast('הדוח נשמר ביומן, אבל המייל לא נשלח — עוברים לשליחה ידנית');
+      manualSendFallback(subject, project);
+    }
   } catch(e){
     if(e.status === 401 || e.status === 403){
       // החיבור פג או שאין הרשאה: מבקשים כניסה מחדש. הטופס נשאר כפי שהוא.

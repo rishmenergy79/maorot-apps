@@ -1,13 +1,12 @@
-// offgrid-proxy — server-side gate in front of the Off Grid inspection form's
-// Power Automate flows.
+// offgrid-proxy — server for the Off Grid inspection form.
 //
-// The signed Power Automate URLs used to live in the public pages
-// (off-grid/index.html, off-grid/reports_log.html). They now live only in
-// these Edge Function secrets:
-//   OFFGRID_SUBMIT_URL   POST flow that turns the report into a PDF and mails it
-//   OFFGRID_LIST_URL     GET  flow that returns the report log (JSON array)
-//   OFFGRID_DELETE_URL   GET  flow that deletes one report (&id=...&fileId=...)
-// Optional:
+// Reports are kept in this Supabase project, with no Power Automate:
+//   table  public.offgrid_reports   one row per report (service role only)
+//   bucket offgrid-reports          the report file (PDF, or HTML fallback)
+// Mail goes out through Resend (secret RESEND_API_KEY). Optional secrets:
+//   OFFGRID_FROM_EMAIL       sender address (default onboarding@resend.dev,
+//                            which Resend only delivers to its account owner
+//                            until a domain is verified)
 //   OFFGRID_RECIPIENTS       ';'-separated report recipients (server decides, the
 //                            client cannot choose where mail goes)
 //   OFFGRID_ALLOWED_ORIGINS  ','-separated browser origins allowed by CORS
@@ -32,10 +31,13 @@
 // be in Auth > URL Configuration > Redirect URLs.
 //
 // Request:  POST { "action": "whoami" | "submit" | "list" | "delete" | "users_*", ... }
-//   submit: { "report": { subject, filename, project, date, inspector, verdict, html } }
-//   delete: { "id": string, "fileId": string }
-// Response: JSON { ok: boolean, ... }. Upstream (Power Automate) success keeps
-// its 2xx status; upstream failure is returned as 502 with "upstream_status".
+//   submit: { "report": { subject, filename, project, date, inspector, verdict,
+//             pdf (base64, preferred) | html } } -> { id, mail: "sent"|"failed" }
+//             The report is saved even when the mail fails.
+//   list:   -> { data: [{ id, date, project, inspector, verdict, fileName,
+//             fileId, url (signed, 1 hour), mail_status, created_at }] }
+//   delete: { "id": uuid } (admin only) -> removes the row and its file
+// Response: JSON { ok: boolean, ... }.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -55,8 +57,13 @@ const RECIPIENTS = Deno.env.get("OFFGRID_RECIPIENTS") ??
   "dror@menergy.co.il;eng@menergy.co.il;Tiful@menergy.co.il";
 
 const MAX_BODY_BYTES = 30 * 1024 * 1024; // reports carry base64 photos
-const SUBMIT_TIMEOUT_MS = 120_000;
-const OTHER_TIMEOUT_MS = 30_000;
+const MAIL_TIMEOUT_MS = 60_000;
+const BUCKET = "offgrid-reports";
+const RESEND_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
+const FROM_EMAIL = Deno.env.get("OFFGRID_FROM_EMAIL") ?? "onboarding@resend.dev";
+// Larger files go as a 7-day download link instead of an attachment.
+const MAX_ATTACH_BYTES = 15 * 1024 * 1024;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function corsHeaders(req: Request): Headers {
   const h = new Headers({ "Vary": "Origin" });
@@ -78,12 +85,6 @@ function json(req: Request, status: number, body: unknown): Response {
   h.set("Content-Type", "application/json; charset=utf-8");
   h.set("Cache-Control", "no-store");
   return new Response(JSON.stringify(body), { status, headers: h });
-}
-
-// A 2xx from the flow is passed through, except 204/205 which cannot carry
-// the JSON body the page reads.
-function okStatus(s: number): number {
-  return s === 204 || s === 205 ? 200 : s;
 }
 
 function str(v: unknown, max: number): string {
@@ -123,17 +124,51 @@ async function joinLink(
   return { link: rec.data.properties.action_link, userId: rec.data.user.id, existing: true };
 }
 
-async function upstream(
-  url: string,
-  init: RequestInit,
-  timeoutMs: number,
-): Promise<{ status: number; ok: boolean; text: string }> {
-  const res = await fetch(url, {
-    ...init,
-    signal: AbortSignal.timeout(timeoutMs),
+function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToB64(bytes: Uint8Array): string {
+  let bin = "";
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(bin);
+}
+
+function escHtml(s: string): string {
+  return s.replace(/[&<>"]/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+}
+
+// Sends the report by Resend. Returns null on success, or a short error.
+async function sendMail(opts: {
+  subject: string;
+  html: string;
+  attachment?: { filename: string; content: string };
+}): Promise<string | null> {
+  if (!RESEND_KEY) return "no_resend_key";
+  const to = RECIPIENTS.split(/[;,]/).map((x) => x.trim()).filter((x) => EMAIL_RE.test(x));
+  if (!to.length) return "no_recipients";
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: `דוחות Off Grid מאורות <${FROM_EMAIL}>`,
+      to,
+      subject: opts.subject,
+      html: opts.html,
+      attachments: opts.attachment ? [opts.attachment] : undefined,
+    }),
+    signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
   });
-  const text = await res.text().catch(() => "");
-  return { status: res.status, ok: res.ok, text };
+  if (res.ok) return null;
+  const t = await res.text().catch(() => "");
+  return `resend_${res.status}: ${t.slice(0, 300)}`;
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -215,53 +250,117 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       case "submit": {
-        const url = Deno.env.get("OFFGRID_SUBMIT_URL");
-        if (!url) return json(req, 500, { ok: false, error: "not_configured" });
+        if (!SERVICE_KEY) return json(req, 500, { ok: false, error: "not_configured" });
         const r = (body.report ?? {}) as Record<string, unknown>;
-        if (typeof r !== "object" || typeof r.html !== "string" || !r.html) {
+        const pdfB64 = typeof r.pdf === "string" ? r.pdf.replace(/^data:[^,]*,/, "") : "";
+        const html = typeof r.html === "string" ? r.html : "";
+        if (typeof r !== "object" || (!pdfB64 && !html)) {
           return json(req, 400, { ok: false, error: "bad_report" });
         }
-        // Only known fields go to the flow. Recipients are decided here,
-        // never by the browser.
-        const payload = {
+        const admin = adminClient();
+        const id = crypto.randomUUID();
+        const isPdf = !!pdfB64;
+        let bytes: Uint8Array;
+        try {
+          bytes = isPdf ? b64ToBytes(pdfB64) : new TextEncoder().encode(html);
+        } catch {
+          return json(req, 400, { ok: false, error: "bad_report" });
+        }
+        const ext = isPdf ? "pdf" : "html";
+        const contentType = isPdf ? "application/pdf" : "text/html; charset=utf-8";
+        const path = `${new Date().toISOString().slice(0, 7)}/${id}.${ext}`;
+        let fileName = str(r.filename, 200).replace(/[\\/:*?"<>|]+/g, " ").trim() ||
+          "דוח בדיקות Off Grid";
+        fileName = fileName.replace(/\.(pdf|html)$/i, "") + "." + ext;
+
+        const up = await admin.storage.from(BUCKET).upload(path, bytes, { contentType, upsert: false });
+        if (up.error) {
+          log(false, { step: "upload", error: up.error.message });
+          return json(req, 500, { ok: false, error: "save_failed" });
+        }
+        const row = {
+          id,
           subject: str(r.subject, 300),
-          filename: str(r.filename, 300),
-          recipients: RECIPIENTS,
           project: str(r.project, 300),
-          date: str(r.date, 40),
+          report_date: str(r.date, 40),
           inspector: str(r.inspector, 200),
           verdict: str(r.verdict, 200),
-          html: r.html,
+          file_name: fileName,
+          storage_path: path,
+          file_type: ext,
+          sent_by: user.id,
+          sent_by_email: user.email ?? "",
+          mail_status: "pending",
         };
-        const up = await upstream(url, {
-          method: "POST",
-          // Same content type the page used to send directly, so the flow's
-          // trigger keeps working unchanged.
-          headers: { "Content-Type": "text/plain;charset=UTF-8" },
-          body: JSON.stringify(payload),
-        }, SUBMIT_TIMEOUT_MS);
-        log(up.ok, { upstream_status: up.status, ...(up.ok ? {} : { upstream_body: up.text.slice(0, 400) }) });
-        if (!up.ok) {
-          return json(req, 502, { ok: false, error: "upstream_failed", upstream_status: up.status });
+        const ins = await admin.from("offgrid_reports").insert(row);
+        if (ins.error) {
+          await admin.storage.from(BUCKET).remove([path]);
+          log(false, { step: "insert", error: ins.error.message });
+          return json(req, 500, { ok: false, error: "save_failed" });
         }
-        return json(req, okStatus(up.status), { ok: true, upstream_status: up.status });
+
+        // Mail: attach the file, or a 7-day link if it is large.
+        const line = (k: string, v: string) =>
+          `<tr><td style="padding:2px 10px;color:#555">${k}</td><td style="padding:2px 10px"><b>${escHtml(v || "—")}</b></td></tr>`;
+        let extra = "";
+        let attachment: { filename: string; content: string } | undefined;
+        if (bytes.byteLength <= MAX_ATTACH_BYTES) {
+          attachment = { filename: fileName, content: isPdf ? pdfB64 : bytesToB64(bytes) };
+        } else {
+          const sig = await admin.storage.from(BUCKET).createSignedUrl(path, 7 * 24 * 3600);
+          if (sig.data?.signedUrl) {
+            extra = `<p>הקובץ גדול מדי לצירוף. להורדה (7 ימים): <a href="${escHtml(sig.data.signedUrl)}">${escHtml(fileName)}</a></p>`;
+          }
+        }
+        const mailHtml = `<div dir="rtl" style="font-family:Arial,sans-serif">
+<p>שלום,</p><p>מצורף דוח בדיקות Off Grid.</p>
+<table>${line("פרויקט", row.project)}${line("תאריך", row.report_date)}${line("בודק", row.inspector)}${line("מסקנה", row.verdict)}</table>
+${extra}<p style="color:#888;font-size:12px">נשלח אוטומטית מטופס Off Grid של מאורות.</p></div>`;
+        let mailErr: string | null;
+        try {
+          mailErr = await sendMail({ subject: row.subject || fileName, html: mailHtml, attachment });
+        } catch (e) {
+          mailErr = "mail_exception: " + String(e).slice(0, 200);
+        }
+        await admin.from("offgrid_reports").update({
+          mail_status: mailErr ? "failed" : "sent",
+          mail_error: mailErr,
+        }).eq("id", id);
+        log(!mailErr, { id, mail: mailErr ? "failed" : "sent", ...(mailErr ? { mail_error: mailErr } : {}) });
+        return json(req, 200, { ok: true, id, mail: mailErr ? "failed" : "sent" });
       }
 
       case "list": {
-        const url = Deno.env.get("OFFGRID_LIST_URL");
-        if (!url) return json(req, 500, { ok: false, error: "not_configured" });
-        const up = await upstream(url, { method: "GET" }, OTHER_TIMEOUT_MS);
-        if (!up.ok) {
-          log(false, { upstream_status: up.status, upstream_body: up.text.slice(0, 400) });
-          return json(req, 502, { ok: false, error: "upstream_failed", upstream_status: up.status });
+        if (!SERVICE_KEY) return json(req, 500, { ok: false, error: "not_configured" });
+        const admin = adminClient();
+        const q = await admin.from("offgrid_reports")
+          .select("id, created_at, project, report_date, inspector, verdict, file_name, storage_path, mail_status")
+          .order("created_at", { ascending: false })
+          .limit(500);
+        if (q.error) {
+          log(false, { step: "list", error: q.error.message });
+          return json(req, 500, { ok: false, error: "list_failed" });
         }
-        let data: unknown;
-        try {
-          data = up.text ? JSON.parse(up.text) : [];
-        } catch {
-          return json(req, 502, { ok: false, error: "upstream_bad_json", upstream_status: up.status });
+        const rows = q.data ?? [];
+        const urls: Record<string, string> = {};
+        if (rows.length) {
+          const s = await admin.storage.from(BUCKET)
+            .createSignedUrls(rows.map((x) => x.storage_path), 3600);
+          for (const it of s.data ?? []) if (it.path && it.signedUrl) urls[it.path] = it.signedUrl;
         }
-        return json(req, okStatus(up.status), { ok: true, data });
+        const data = rows.map((x) => ({
+          id: x.id,
+          date: x.report_date,
+          project: x.project,
+          inspector: x.inspector,
+          verdict: x.verdict,
+          fileName: x.file_name,
+          fileId: x.storage_path,
+          url: urls[x.storage_path] ?? "",
+          mail_status: x.mail_status,
+          created_at: x.created_at,
+        }));
+        return json(req, 200, { ok: true, data });
       }
 
       case "delete": {
@@ -269,20 +368,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
           log(false, { reason: "not_admin" });
           return json(req, 403, { ok: false, error: "admin_only" });
         }
-        const url = Deno.env.get("OFFGRID_DELETE_URL");
-        if (!url) return json(req, 500, { ok: false, error: "not_configured" });
-        const id = str(body.id, 512);
-        const fileId = str(body.fileId, 1024);
-        if (!id) return json(req, 400, { ok: false, error: "missing_id" });
-        // Same query shape the page used to build.
-        const target = url + "&id=" + encodeURIComponent(id) +
-          "&fileId=" + encodeURIComponent(fileId);
-        const up = await upstream(target, { method: "GET" }, OTHER_TIMEOUT_MS);
-        log(up.ok, { upstream_status: up.status, id, ...(up.ok ? {} : { upstream_body: up.text.slice(0, 400) }) });
-        if (!up.ok) {
-          return json(req, 502, { ok: false, error: "upstream_failed", upstream_status: up.status });
-        }
-        return json(req, okStatus(up.status), { ok: true, upstream_status: up.status });
+        if (!SERVICE_KEY) return json(req, 500, { ok: false, error: "not_configured" });
+        const id = str(body.id, 64);
+        if (!UUID_RE.test(id)) return json(req, 400, { ok: false, error: "missing_id" });
+        const admin = adminClient();
+        const got = await admin.from("offgrid_reports").select("storage_path").eq("id", id).maybeSingle();
+        if (got.error) return json(req, 500, { ok: false, error: "delete_failed" });
+        if (!got.data) return json(req, 404, { ok: false, error: "not_found" });
+        await admin.storage.from(BUCKET).remove([got.data.storage_path]);
+        const del = await admin.from("offgrid_reports").delete().eq("id", id);
+        log(!del.error, { id });
+        if (del.error) return json(req, 500, { ok: false, error: "delete_failed" });
+        return json(req, 200, { ok: true });
       }
 
       case "users_list":
@@ -375,9 +472,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!timeout && action.startsWith("users_")) {
       return json(req, 500, { ok: false, error: "users_failed" });
     }
-    return json(req, timeout ? 504 : 502, {
+    return json(req, timeout ? 504 : 500, {
       ok: false,
-      error: timeout ? "upstream_timeout" : "upstream_unreachable",
+      error: timeout ? "timeout" : "server_error",
     });
   }
 });

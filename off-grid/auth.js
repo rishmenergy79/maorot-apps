@@ -1,6 +1,6 @@
 // ===== חיבור לשרת (Supabase) — כניסה אמיתית; ההרשאות נבדקות בשרת =====
-// משותף ל-index.html ול-reports_log.html. כתובות תהליכי ה-Power Automate
-// לא נמצאות כאן: הן שמורות רק בפונקציית השרת offgrid-proxy.
+// משותף ל-index.html ול-reports_log.html. השמירה, היומן והמייל
+// נעשים רק בפונקציית השרת offgrid-proxy.
 // The publishable key below is public by design (same key as taom-techni).
 (function(){
   const SUPABASE_URL = 'https://yajugfebxmehsiegoutp.supabase.co';
