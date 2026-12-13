@@ -25,8 +25,8 @@
 //     <base64url(JSON payload)>.<signature>
 // with payload.exp in MILLISECONDS. This function assumes the signature is
 // HMAC-SHA256(secret, <base64url payload part>) encoded as base64url (hex is
-// also accepted), and that the secret is available here as MAINT_TOKEN_SECRET.
-// MAINT_TOKEN_SECRET must be the SAME secret the `auth` function signs with.
+// also accepted). Verified against the live `auth` function on 2026-12-13:
+// it signs with SUPABASE_SERVICE_ROLE_KEY, which this function uses by default.
 // If `auth` signs differently (other algorithm, signs the raw JSON, keeps a
 // sessions table, etc.), replace verifyToken() below with the exact check used
 // by list-reports / update-report. Until verifyToken() matches, every call is
@@ -51,7 +51,10 @@ const MAX_FILES = 300;
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const TOKEN_SECRET = Deno.env.get("MAINT_TOKEN_SECRET") ?? "";
+// The live `auth` function signs its tokens with HMAC-SHA256 keyed by the
+// service role key (checked in the dashboard on 2026-12-13), so that is the
+// default. MAINT_TOKEN_SECRET is only an override if `auth` ever changes.
+const TOKEN_SECRET = Deno.env.get("MAINT_TOKEN_SECRET") || SERVICE_KEY || "";
 const ALLOWED_ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") ?? "*")
   .split(",").map((s) => s.trim()).filter(Boolean);
 
