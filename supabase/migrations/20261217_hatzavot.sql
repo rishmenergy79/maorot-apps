@@ -130,6 +130,18 @@ $$;
 -- The former 24-hour rule, no longer used.
 drop function if exists public.hz_still_open(jsonb);
 
+-- What a field user sends must have the right shape, so one bad phone cannot break the office screen.
+create or replace function public.hz_field_bad(k text, v jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(v) = 'null' then false
+    when k in ('roofLocation','roofGeo','roof','workDoneByName') then jsonb_typeof(v) <> 'string' or length(v #>> '{}') > 1000
+    when k in ('measured','simReady','simApproved','otherCheck') then jsonb_typeof(v) <> 'boolean'
+    when k in ('preRoof','measureFile','entryForm') then jsonb_typeof(v) <> 'object'
+    when k in ('roofPhotos','reportPhotos','layouts') then jsonb_typeof(v) <> 'array'
+      or jsonb_path_exists(v, 'strict $[*] ? (@.type() <> "object")') or jsonb_array_length(v) > 300
+    else jsonb_typeof(v) <> 'number' end
+$$;
+
 -- ---------------------------------------------------------------- session
 create or replace function public.hz_me() returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -158,12 +170,15 @@ end $$;
 -- {seq, docs:[{path,coll,id,data,version}], gone:[path]}
 create or replace function public.hz_changes(p_since bigint default 0) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare r text; c text; v_seq bigint; v_docs jsonb; v_gone jsonb; off boolean;
+declare r text; c text; mc boolean; v_seq bigint; v_docs jsonb; v_gone jsonb; off boolean;
 begin
-  select role, contractor into r, c from public.hz_users where user_id = auth.uid() and active;
+  select role, contractor, must_change into r, c, mc from public.hz_users where user_id = auth.uid() and active;
   if r is null then raise exception 'not_allowed' using errcode = '42501'; end if;
+  if mc then raise exception 'must_change' using errcode = '42501'; end if;  -- a temporary password opens nothing
   off := r in ('manager','office','viewer');
   select coalesce(max(seq), 0) into v_seq from public.hz_docs;
+  if p_since >= v_seq and p_since > 0 then  -- nothing new: the usual case, answered without reading the documents
+    return jsonb_build_object('seq', v_seq, 'docs', '[]'::jsonb, 'gone', '[]'::jsonb); end if;
   select coalesce(jsonb_agg(jsonb_build_object('path', path, 'coll', coll, 'id', id, 'version', version,
            'data', case when off then data else public.hz_field_view(data) end)), '[]'::jsonb)
     into v_docs from public.hz_docs
@@ -187,6 +202,10 @@ begin
   insert into public.hz_push_subs (endpoint, user_id, p256dh, auth)
     values (p->>'endpoint', auth.uid(), p#>>'{keys,p256dh}', p#>>'{keys,auth}')
   on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth;
+  -- at most 10 devices for one person; the oldest go first
+  delete from public.hz_push_subs where endpoint in (
+    select endpoint from public.hz_push_subs where user_id = auth.uid() and endpoint <> p->>'endpoint'
+     order by created_at desc offset 9);
 end $$;
 create or replace function public.hz_push_drop(p_endpoint text) returns void
 language sql security definer set search_path = '' as $$
@@ -262,7 +281,7 @@ declare
     'measured','measuredAt','simReady','simReadyAt','simApproved','simApprovedAt','otherCheck','otherCheckAt',
     'measureFile','entryForm','workDoneAt','workDoneByName','contactReqAt','updatedAt'];
 begin
-  select role, contractor into r, c from public.hz_users where user_id = auth.uid() and active;
+  select role, contractor into r, c from public.hz_users where user_id = auth.uid() and active and not must_change;
   if r is null or r = 'viewer' then raise exception 'not_allowed' using errcode = '42501'; end if;
   off := r in ('manager','office');
   if jsonb_typeof(p_ops) <> 'array' or jsonb_array_length(p_ops) not between 1 and 200 then
@@ -290,7 +309,17 @@ begin
           raise exception 'not_allowed' using errcode = '42501'; end if;
         for k in select jsonb_object_keys(d) loop
           if not k = any(allowed) then raise exception 'not_allowed: %', k using errcode = '42501'; end if;
+          if public.hz_field_bad(k, d->k) then raise exception 'bad_request: %', k; end if;
         end loop;
+        -- a file may be attached only by someone who uploaded it or may already open it
+        if exists (select 1 from (select distinct x #>> '{}' f from jsonb_path_query(d, '$.**.id') x
+                                  union select distinct x #>> '{}' from jsonb_path_query(d, '$.**.originalId') x) z
+                    where f ~ '^[0-9a-f]{32}$' and position('"' || f || '"' in public.hz_field_view(cur.data)::text) = 0
+                      and not exists (select 1 from storage.objects s where s.bucket_id = 'hatzavot' and s.name = f
+                                        and s.owner_id = auth.uid()::text)
+                      and not public.hz_can_read_file(f)) then
+          raise exception 'not_allowed: file' using errcode = '42501'; end if;
+        if d ? 'workDoneByName' and not d ? 'workDoneAt' then d := d - 'workDoneByName'; end if;
         -- the name and the time of "work finished" come from the server
         if d ? 'workDoneAt' and jsonb_typeof(d->'workDoneAt') = 'number' then
           d := d || jsonb_build_object('workDoneAt', now_ms, 'workDoneByName',
@@ -383,6 +412,9 @@ begin
     end if;
     res := res || jsonb_build_object('path', v_path, 'version', ver);
   end loop;
+  -- tells the app whether a push message is waiting, so it calls the push service only when there is one
+  if exists (select 1 from public.hz_push_queue where sent_at is null and at > now() - interval '1 day') then
+    res := jsonb_set(res, '{0,push}', 'true'::jsonb); end if;
   return res;
 end $$;
 
@@ -396,15 +428,14 @@ create or replace function public.hz_can_read_file(p_name text) returns boolean
 language plpgsql stable security definer set search_path = '' as $$
 declare r text; c text;
 begin
-  select role, contractor into r, c from public.hz_users where user_id = auth.uid() and active;
+  select role, contractor into r, c from public.hz_users where user_id = auth.uid() and active and not must_change;
   if r is null then return false; end if;
   if r in ('manager','office','viewer') then return true; end if;
   if p_name !~ '^[0-9a-f]{32}$' then return false; end if;
   return exists (select 1 from public.hz_docs where coll = 'clients' and not deleted
-    and public.hz_client_visible(data, r, c)
-    and jsonb_path_exists(public.hz_field_view(data), '$.**.id ? (@ == $f)', jsonb_build_object('f', p_name))
-     or (coll = 'clients' and not deleted and public.hz_client_visible(data, r, c)
-    and jsonb_path_exists(public.hz_field_view(data), '$.**.originalId ? (@ == $f)', jsonb_build_object('f', p_name))));
+    and case when position(p_name in data::text) = 0 then false  -- cheap test first
+        else public.hz_client_visible(data, r, c) and jsonb_path_exists(public.hz_field_view(data),
+          '$.** ? (@.id == $f || @.originalId == $f)', jsonb_build_object('f', p_name)) end);
 end $$;
 
 create or replace function public.hz_can_upload() returns boolean
@@ -424,7 +455,7 @@ create policy hz_files_insert on storage.objects for insert to authenticated
 revoke all on function public.hz_role(), public.hz_norm(text), public.hz_field_view(jsonb),
   public.hz_client_visible(jsonb, text, text), public.hz_me(), public.hz_password_changed(), public.hz_names(),
   public.hz_changes(bigint), public.hz_write(jsonb), public.hz_can_read_file(text), public.hz_can_upload(),
-  public.hz_push_save(jsonb), public.hz_push_drop(text), public.hz_push_claim(),
+  public.hz_push_save(jsonb), public.hz_push_drop(text), public.hz_push_claim(), public.hz_field_bad(text, jsonb),
   public.hz_push_events(text, jsonb, jsonb, uuid, boolean)
   from public, anon, authenticated;
 grant execute on function public.hz_push_claim() to service_role;
