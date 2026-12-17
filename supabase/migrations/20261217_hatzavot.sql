@@ -102,11 +102,10 @@ language sql immutable set search_path = '' as $$
       'acKw','dcKw','panelsAc3','storageKw','inverter','connection','hasProdMeter',
       'pvApproved','pvRef','orderType','execDate','contractor','sentToContractorAt','measurer','order',
       'measured','measuredAt','simReady','simReadyAt','simApproved','simApprovedAt','otherCheck','otherCheckAt',
-      'workDoneAt','workDoneByName','roofPhotos','reportPhotos','layouts','preRoof','measureFile','fieldNote','createdAt','updatedAt')), '{}'::jsonb)
+      'workDoneAt','workDoneByName','roofPhotos','reportPhotos','layouts','preRoof','measureFile','fieldNote','createdAt','updatedAt',
+      'pvFile','pvCandidates','pvChoiceRef','pvChoiceAt','installWhen','contactReqAt','contactReqByName')), '{}'::jsonb)
     || case when jsonb_typeof(d->'entryForm') = 'object'
             then jsonb_build_object('entryForm', (d->'entryForm') - 'snapshot') else '{}'::jsonb end
-    || case when d->>'pvShare' = 'true' and jsonb_typeof(d->'pvFile') = 'object'
-            then jsonb_build_object('pvShare', true, 'pvFile', d->'pvFile') else '{}'::jsonb end
     || case when jsonb_typeof(d->'manualOk') = 'object' or coalesce(d#>>'{adminNote,flag}','') <> ''
             then '{"manualOk":{"at":1}}'::jsonb else '{}'::jsonb end
 $$;
@@ -230,7 +229,16 @@ begin
      and exists (select 1 from public.hz_push_subs s where s.user_id = u.user_id)
      and v.is_now and coalesce(n->>'workDoneAt','') = ''
      and (not v.was or (p_office and ((n->>'execDate') is distinct from (o->>'execDate')
-          or (n->>'fieldNote') is distinct from (o->>'fieldNote') or (n->>'address') is distinct from (o->>'address'))));
+          or (n->>'fieldNote') is distinct from (o->>'fieldNote') or (n->>'address') is distinct from (o->>'address')
+          or (n->>'phone') is distinct from (o->>'phone') or (n->>'installWhen') is distinct from (o->>'installWhen')
+          or (n#>>'{pvFile,id}') is distinct from (o#>>'{pvFile,id}'))));
+  -- to the office: the field asks for the client's phone number
+  if not p_office and (n->>'contactReqAt') is distinct from (o->>'contactReqAt') then
+    insert into public.hz_push_queue (user_id, title, body, client_id)
+    select u.user_id, coalesce(n->>'contactReqByName','השטח') || ' מבקש פרטי קשר של הלקוח', b, p_id from public.hz_users u
+     where u.active and u.role in ('manager','office') and u.user_id is distinct from p_actor
+       and exists (select 1 from public.hz_push_subs s where s.user_id = u.user_id);
+  end if;
   -- to the office: the contractor returned a file, or corrected one he returned
   if coalesce(n->>'workDoneAt','') <> '' and not p_office then
     t := case when (n->>'workDoneAt') is distinct from (o->>'workDoneAt') then 'תיק לקוח חזר – העבודה הסתיימה'
@@ -256,7 +264,7 @@ declare
   nd jsonb; off boolean; k text; v jsonb; s bigint; ver int; res jsonb := '[]'::jsonb; now_ms bigint;
   allowed text[] := array['roofLocation','roofGeo','roof','roofPhotos','reportPhotos','preRoof','layouts',
     'measured','measuredAt','simReady','simReadyAt','simApproved','simApprovedAt','otherCheck','otherCheckAt',
-    'measureFile','entryForm','workDoneAt','workDoneByName','updatedAt'];
+    'measureFile','entryForm','workDoneAt','workDoneByName','contactReqAt','updatedAt'];
 begin
   select role, contractor into r, c from public.hz_users where user_id = auth.uid() and active;
   if r is null or r = 'viewer' then raise exception 'not_allowed' using errcode = '42501'; end if;
@@ -292,6 +300,10 @@ begin
           d := d || jsonb_build_object('workDoneAt', now_ms, 'workDoneByName',
             (select display_name from public.hz_users where user_id = auth.uid()));
         end if;
+        if d ? 'contactReqAt' then
+          d := d || jsonb_build_object('contactReqAt', now_ms, 'contactReqByName',
+            (select display_name from public.hz_users where user_id = auth.uid()));
+        end if;
         if d ? 'entryForm' then
           if jsonb_typeof(d->'entryForm') <> 'object' then raise exception 'bad_request'; end if;
           -- the field user never sees the office half of the form, so the server completes it
@@ -324,7 +336,7 @@ begin
         if d->>'action' not in ('save','submit') then raise exception 'not_allowed' using errcode = '42501'; end if;
         d := jsonb_build_object('action', d->'action', 'changes', coalesce(d->'changes','{}'::jsonb));
       elsif v_coll = 'notifications' and v_op = 'set' and cur.path is null
-          and d->>'type' in ('entryForm','report','layoutApproved','workDone') and exists (
+          and d->>'type' in ('entryForm','report','layoutApproved','workDone','contact') and exists (
           select 1 from public.hz_docs p where p.path = 'clients/'||(d->>'clientId')
              and not p.deleted and public.hz_client_visible(p.data, r, c)) then
         d := jsonb_build_object('type', d->>'type', 'clientId', d->>'clientId', 'text', left(d->>'text', 300),
