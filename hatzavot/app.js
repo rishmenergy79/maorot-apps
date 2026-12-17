@@ -525,8 +525,8 @@ const siteDone=r=>!!((r.entryForm||{}).submittedAt&&(r.preRoof||{}).at);
 const layState=l=>!l?["אין הצבה","var(--g1)"]:l.status==="approved"?["אושרה ע״י הלקוח","var(--ok)"]:["טרם אושרה","var(--g3)"];
 const WHEN={now:["התקנה מידית","#b91c1c","#fee2e2"],future:["התקנה עתידית","#1d4ed8","#dbeafe"]};
 const whenTag=r=>WHEN[r.installWhen]?`<span class="when" style="color:${WHEN[r.installWhen][1]};background:${WHEN[r.installWhen][2]};border-color:${WHEN[r.installWhen][1]}">${WHEN[r.installWhen][0]}</span>`:"";
-// what the contractor sees: always there, also when the office has not decided yet
-const whenField=r=>doneAt(r)?whenTag(r):officeRole()?whenBtns(r):whenTag(r)||'<span class="tag">מועד התקנה: המשרד טרם קבע</span>';
+// the field panel only shows it, whoever is looking; it is set in the office panel. Always there, also when the office has not decided yet
+const whenField=r=>doneAt(r)?whenTag(r):whenTag(r)||'<span class="tag">מועד התקנה: המשרד טרם קבע</span>';
 const whenBtns=r=>`<div class="linkrow" role="group" aria-label="מועד ההתקנה"><span class="hint">מועד התקנה (מוצג לקבלן):</span><span class="yn when2">${Object.entries(WHEN).map(([k,x])=>`<button type="button" data-when="${k}" data-cid="${esc(r.id)}" aria-pressed="${r.installWhen===k}" style="--wc:${x[1]}" ${W()?"":"disabled"}>${x[0]}</button>`).join("")}</span></div>`;
 // the contractor works by the PV approval, so it is always there. Two approvals and no choice yet: both are shown, marked as such
 function pvBlock(r){if(isUpg(r)&&!r.pvFile)return"";const c=(r.pvCandidates||[]).filter(x=>x&&x.file);
@@ -563,7 +563,7 @@ function renderField(r){
   const step=(n,t,chip,c,body,id)=>`<section class="blk fstep ${n===1||c==="var(--ok)"?"okstep":""}" id="${id}"><h3><span class="num">${n===1||c==="var(--ok)"?"✓":n}</span>${t}${chip?`<span class="chip" style="--c:${c}">${chip}</span>`:""}</h3>${body}</section>`;
   const sd=siteDone(r),showForm=w&&(!L.length||fEditLay),b=cur||{};
   $("fileSheet").style.setProperty("--c",d?"var(--ok)":"var(--sun)");
-  $("fileSheet").innerHTML=`<div class="shead"><div><h2 id="fTitle">${esc(r.name||"")}</h2><div class="addr">ביצוע דיווח ${officeRole()?"":whenField(r)}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
+  $("fileSheet").innerHTML=`<div class="shead"><div><h2 id="fTitle">${esc(r.name||"")}</h2><div class="addr">ביצוע דיווח ${whenField(r)}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
   ${step(1,"פרטי הלקוח","","",`${r.fieldNote?`<p class="note" style="white-space:pre-wrap"><b>הערה מהמשרד:</b> ${esc(r.fieldNote)}</p>`:""}
     <dl class="fdl">${row("כתובת",r.address)}${row("טלפון",r.phone)}${row("מיקום הגג",r.roofLocation)}${row("סוג גג",r.roof)}${row("סוג הזמנה",U?"שדרוג":"התקנה חדשה")}${row("הספק AC",r.acKw&&r.acKw+" קו״ט")}${row("הספק DC",r.dcKw&&r.dcKw+" קו״ט")}${row("ממיר",r.inverter)}${row("אגירה",r.storageKw)}${row("גודל חיבור",r.connection)}${row("מונה שבהזמנה",r.meterNumber)}${row("מונה ייצור",r.hasProdMeter===true?"נדרש":r.hasProdMeter===false?"לא נדרש":"")}${row("מס׳ PV",r.pvRef)}${row("תאריך ביצוע",fmtIso(r.execDate))}</dl>
     ${r.meterVerify?'<p class="hint" style="color:var(--bad)">מספר המונה נרשם מכתב יד – לאמת באתר.</p>':""}
@@ -956,7 +956,7 @@ document.addEventListener("click",async e=>{
   if(t.id==="acSave"){await saveMyPassword("ac");return;}
   if(t.id==="usrBtn"){showUsers();return;}
   if(!W())return;
-  const wn=t.closest("[data-when]");if(wn&&officeRole()&&W()){const r=rows.find(x=>x.id===wn.dataset.cid),v=r.installWhen===wn.dataset.when?null:wn.dataset.when;r.installWhen=v;document.querySelectorAll(`[data-when][data-cid="${wn.dataset.cid}"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.when===v));await patch(r.id,{installWhen:v});return;}
+  const wn=t.closest("[data-when]");if(wn&&isOffice()&&W()){const r=rows.find(x=>x.id===wn.dataset.cid),v=r.installWhen===wn.dataset.when?null:wn.dataset.when;r.installWhen=v;document.querySelectorAll(`[data-when][data-cid="${wn.dataset.cid}"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.when===v));await patch(r.id,{installWhen:v});return;}
   const ug=t.closest("[data-upg]");if(ug&&isOffice()){await patch(ug.dataset.cid,{orderType:ug.dataset.upg});return;}
   const yn=t.closest("[data-yn]");if(yn&&efDraft){efDraft[yn.dataset.yn]=efDraft[yn.dataset.yn]===yn.dataset.v?"":yn.dataset.v;document.querySelectorAll(`[data-yn="${yn.dataset.yn}"]`).forEach(b=>b.setAttribute("aria-pressed",efDraft[yn.dataset.yn]===b.dataset.v));if(yn.dataset.yn==="prodMeter"&&$("efProdBox")){const r=rows.find(x=>x.id===efFor);$("efProdBox").hidden=!(r&&needProd(r,efDraft));}return;}
   const eph=t.closest("[data-efph]");if(eph&&assets&&efFor){const k=eph.dataset.efph,id=efFor;
