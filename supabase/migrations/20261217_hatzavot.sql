@@ -78,7 +78,7 @@ language sql immutable set search_path = '' as $$
       'acKw','dcKw','panelsAc3','storageKw','inverter','connection','hasProdMeter',
       'pvApproved','pvRef','orderType','execDate','contractor','sentToContractorAt','measurer','order',
       'measured','measuredAt','simReady','simReadyAt','simApproved','simApprovedAt','otherCheck','otherCheckAt',
-      'roofPhotos','reportPhotos','layouts','preRoof','measureFile','fieldNote','createdAt','updatedAt')), '{}'::jsonb)
+      'workDoneAt','workDoneByName','roofPhotos','reportPhotos','layouts','preRoof','measureFile','fieldNote','createdAt','updatedAt')), '{}'::jsonb)
     || case when jsonb_typeof(d->'entryForm') = 'object'
             then jsonb_build_object('entryForm', (d->'entryForm') - 'snapshot') else '{}'::jsonb end
     || case when d->>'pvShare' = 'true' and jsonb_typeof(d->'pvFile') = 'object'
@@ -95,7 +95,7 @@ language sql immutable set search_path = '' as $$
     when 'field' then d->>'pvApproved' = 'true' or d->>'orderType' = 'upgrade'
          or jsonb_typeof(d->'manualOk') = 'object' or coalesce(d#>>'{adminNote,flag}','') <> ''
          or coalesce(d->>'execDate','') <> '' or coalesce(d->>'sentToContractorAt','') <> ''
-         or coalesce(d->>'measurer','') <> ''
+         or coalesce(d->>'measurer','') <> '' or coalesce(d->>'workDoneAt','') <> ''
          or (jsonb_typeof(d->'layouts') = 'array' and d#>>'{layouts,-1,status}' = 'approved')
     when 'contractor' then public.hz_norm(p_contractor) <> ''
          and public.hz_norm(d->>'contractor') = public.hz_norm(p_contractor)
@@ -163,7 +163,7 @@ declare
   nd jsonb; off boolean; k text; v jsonb; s bigint; ver int; res jsonb := '[]'::jsonb; now_ms bigint;
   allowed text[] := array['roofLocation','roofGeo','roof','roofPhotos','reportPhotos','preRoof','layouts',
     'measured','measuredAt','simReady','simReadyAt','simApproved','simApprovedAt','otherCheck','otherCheckAt',
-    'measureFile','entryForm','updatedAt'];
+    'measureFile','entryForm','workDoneAt','workDoneByName','updatedAt'];
 begin
   select role, contractor into r, c from public.hz_users where user_id = auth.uid() and active;
   if r is null or r = 'viewer' then raise exception 'not_allowed' using errcode = '42501'; end if;
@@ -194,6 +194,11 @@ begin
         for k in select jsonb_object_keys(d) loop
           if not k = any(allowed) then raise exception 'not_allowed: %', k using errcode = '42501'; end if;
         end loop;
+        -- the name and the time of "work finished" come from the server
+        if d ? 'workDoneAt' and jsonb_typeof(d->'workDoneAt') = 'number' then
+          d := d || jsonb_build_object('workDoneAt', now_ms, 'workDoneByName',
+            (select display_name from public.hz_users where user_id = auth.uid()));
+        end if;
         if d ? 'entryForm' then
           if jsonb_typeof(d->'entryForm') <> 'object' then raise exception 'bad_request'; end if;
           -- the field user never sees the office half of the form, so the server completes it
@@ -226,7 +231,7 @@ begin
         if d->>'action' not in ('save','submit') then raise exception 'not_allowed' using errcode = '42501'; end if;
         d := jsonb_build_object('action', d->'action', 'changes', coalesce(d->'changes','{}'::jsonb));
       elsif v_coll = 'notifications' and v_op = 'set' and cur.path is null
-          and d->>'type' in ('entryForm','report','layoutApproved') and exists (
+          and d->>'type' in ('entryForm','report','layoutApproved','workDone') and exists (
           select 1 from public.hz_docs p where p.path = 'clients/'||(d->>'clientId')
              and not p.deleted and public.hz_client_visible(p.data, r, c)) then
         d := jsonb_build_object('type', d->>'type', 'clientId', d->>'clientId', 'text', left(d->>'text', 300),
