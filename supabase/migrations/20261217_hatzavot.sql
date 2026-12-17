@@ -26,6 +26,26 @@ create table if not exists public.hz_users (
 
 create sequence if not exists public.hz_seq;
 
+-- push messages: devices, outgoing queue, and the server's own key pair
+create table if not exists public.hz_push_subs (
+  endpoint   text primary key check (endpoint ~ '^https?://' and length(endpoint) < 1000),
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.hz_push_queue (
+  id        bigint generated always as identity primary key,
+  user_id   uuid not null references auth.users (id) on delete cascade,
+  title     text not null,
+  body      text not null default '',
+  client_id text,
+  at        timestamptz not null default now(),
+  sent_at   timestamptz
+);
+create index if not exists hz_push_queue_open on public.hz_push_queue (at) where sent_at is null;
+create table if not exists public.hz_config (key text primary key, value jsonb not null);
+
 create table if not exists public.hz_docs (
   path       text primary key,
   coll       text not null,
@@ -54,7 +74,11 @@ create index if not exists hz_history_path on public.hz_history (path, at);
 alter table public.hz_users   enable row level security;
 alter table public.hz_docs    enable row level security;
 alter table public.hz_history enable row level security;
-revoke all on public.hz_users, public.hz_docs, public.hz_history from anon, authenticated;
+alter table public.hz_push_subs  enable row level security;
+alter table public.hz_push_queue enable row level security;
+alter table public.hz_config     enable row level security;
+revoke all on public.hz_users, public.hz_docs, public.hz_history,
+  public.hz_push_subs, public.hz_push_queue, public.hz_config from anon, authenticated;
 revoke all on sequence public.hz_seq from anon, authenticated;
 -- (no policies on purpose: access is only through the functions)
 
@@ -87,20 +111,28 @@ language sql immutable set search_path = '' as $$
             then '{"manualOk":{"at":1}}'::jsonb else '{}'::jsonb end
 $$;
 
+create or replace function public.hz_still_open(d jsonb) returns boolean
+language sql stable set search_path = '' as $$
+  select case when jsonb_typeof(d->'workDoneAt') = 'number'
+    then (d->>'workDoneAt')::numeric > extract(epoch from now()) * 1000 - 86400000 else true end
+$$;
+
 -- May this client be shown to a field user / contractor?
+-- A finished job stays with him for 24 hours (for corrections) and then leaves his panel.
 create or replace function public.hz_client_visible(d jsonb, p_role text, p_contractor text) returns boolean
-language sql immutable set search_path = '' as $$
-  select case p_role
+language sql stable set search_path = '' as $$
+  -- coalesce: a missing field must read as "no", never as "unknown"
+  select coalesce(case p_role
     when 'manager' then true when 'office' then true when 'viewer' then true
-    when 'field' then d->>'pvApproved' = 'true' or d->>'orderType' = 'upgrade'
+    when 'field' then public.hz_still_open(d) and (d->>'pvApproved' = 'true' or d->>'orderType' = 'upgrade'
          or jsonb_typeof(d->'manualOk') = 'object' or coalesce(d#>>'{adminNote,flag}','') <> ''
          or coalesce(d->>'execDate','') <> '' or coalesce(d->>'sentToContractorAt','') <> ''
          or coalesce(d->>'measurer','') <> '' or coalesce(d->>'workDoneAt','') <> ''
-         or (jsonb_typeof(d->'layouts') = 'array' and d#>>'{layouts,-1,status}' = 'approved')
-    when 'contractor' then public.hz_norm(p_contractor) <> ''
+         or (jsonb_typeof(d->'layouts') = 'array' and d#>>'{layouts,-1,status}' = 'approved'))
+    when 'contractor' then public.hz_still_open(d) and public.hz_norm(p_contractor) <> ''
          and public.hz_norm(d->>'contractor') = public.hz_norm(p_contractor)
          and (coalesce(d->>'sentToContractorAt','') <> '' or coalesce(d->>'execDate','') <> '')
-    else false end
+    else false end, false)
 $$;
 
 -- ---------------------------------------------------------------- session
@@ -150,6 +182,67 @@ begin
      where seq > p_since and coll = 'clients' and (deleted or not public.hz_client_visible(data, r, c));
   end if;
   return jsonb_build_object('seq', v_seq, 'docs', v_docs, 'gone', v_gone);
+end $$;
+
+-- ---------------------------------------------------------------- push
+create or replace function public.hz_push_save(p jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if public.hz_role() is null then raise exception 'not_allowed' using errcode = '42501'; end if;
+  insert into public.hz_push_subs (endpoint, user_id, p256dh, auth)
+    values (p->>'endpoint', auth.uid(), p#>>'{keys,p256dh}', p#>>'{keys,auth}')
+  on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth;
+end $$;
+create or replace function public.hz_push_drop(p_endpoint text) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.hz_push_subs where endpoint = p_endpoint and user_id = auth.uid()
+$$;
+-- for the Edge Function only (service role): takes the waiting messages, once each
+create or replace function public.hz_push_claim() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare r jsonb;
+begin
+  delete from public.hz_push_queue where at < now() - interval '7 days';
+  with c as (
+    update public.hz_push_queue q set sent_at = now()
+     where q.id in (select id from public.hz_push_queue where sent_at is null and at > now() - interval '1 day'
+                     order by id limit 100 for update skip locked)
+    returning q.*)
+  select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth,
+      'title', c.title, 'body', c.body, 'client_id', c.client_id)), '[]'::jsonb) into r
+    from c join public.hz_users u on u.user_id = c.user_id and u.active
+           join public.hz_push_subs s on s.user_id = c.user_id;
+  return r;
+end $$;
+-- decides who hears about a change in a client file
+create or replace function public.hz_push_events(p_id text, o jsonb, n jsonb, p_actor uuid, p_office boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare t text; b text := concat_ws(' · ', nullif(n->>'name',''), nullif(n->>'address',''));
+begin
+  if not exists (select 1 from public.hz_push_subs) then return; end if;
+  -- to the field: a new job, or a change the office made in an open one
+  insert into public.hz_push_queue (user_id, title, body, client_id)
+  select u.user_id, case when v.was then 'עדכון בעבודה' else 'עבודה חדשה' end, b, p_id
+    from public.hz_users u
+    cross join lateral (select public.hz_client_visible(coalesce(o,'{}'::jsonb), u.role, u.contractor) was,
+                               public.hz_client_visible(n, u.role, u.contractor) is_now) v
+   where u.active and u.role in ('field','contractor') and u.user_id is distinct from p_actor
+     and exists (select 1 from public.hz_push_subs s where s.user_id = u.user_id)
+     and v.is_now and coalesce(n->>'workDoneAt','') = ''
+     and (not v.was or (p_office and ((n->>'execDate') is distinct from (o->>'execDate')
+          or (n->>'fieldNote') is distinct from (o->>'fieldNote') or (n->>'address') is distinct from (o->>'address'))));
+  -- to the office: the contractor returned a file, or corrected one he returned
+  if coalesce(n->>'workDoneAt','') <> '' and not p_office then
+    t := case when (n->>'workDoneAt') is distinct from (o->>'workDoneAt') then 'תיק לקוח חזר – העבודה הסתיימה'
+              when (n->'layouts') is distinct from (o->'layouts')
+                or (n#>>'{entryForm,submittedAt}') is distinct from (o#>>'{entryForm,submittedAt}') then 'עדכון בתיק שחזר' end;
+    if t is not null then
+      insert into public.hz_push_queue (user_id, title, body, client_id)
+      select u.user_id, t, b, p_id from public.hz_users u
+       where u.active and u.role in ('manager','office') and u.user_id is distinct from p_actor
+         and exists (select 1 from public.hz_push_subs s where s.user_id = u.user_id);
+    end if;
+  end if;
 end $$;
 
 -- ---------------------------------------------------------------- write
@@ -277,6 +370,9 @@ begin
     on conflict (path) do update set data = excluded.data, version = t.version + 1, seq = excluded.seq,
       deleted = excluded.deleted, updated_at = now(), updated_by = excluded.updated_by
     returning version into ver;
+    if v_coll = 'clients' and v_op <> 'delete' then
+      perform public.hz_push_events(v_id, case when cur.path is null or cur.deleted then null else cur.data end, nd, auth.uid(), off);
+    end if;
     res := res || jsonb_build_object('path', v_path, 'version', ver);
   end loop;
   return res;
@@ -319,10 +415,14 @@ create policy hz_files_insert on storage.objects for insert to authenticated
 -- ---------------------------------------------------------------- grants
 revoke all on function public.hz_role(), public.hz_norm(text), public.hz_field_view(jsonb),
   public.hz_client_visible(jsonb, text, text), public.hz_me(), public.hz_password_changed(), public.hz_names(),
-  public.hz_changes(bigint), public.hz_write(jsonb), public.hz_can_read_file(text), public.hz_can_upload()
+  public.hz_changes(bigint), public.hz_write(jsonb), public.hz_can_read_file(text), public.hz_can_upload(),
+  public.hz_still_open(jsonb), public.hz_push_save(jsonb), public.hz_push_drop(text), public.hz_push_claim(),
+  public.hz_push_events(text, jsonb, jsonb, uuid, boolean)
   from public, anon, authenticated;
+grant execute on function public.hz_push_claim() to service_role;
 grant execute on function public.hz_me(), public.hz_password_changed(), public.hz_names(),
-  public.hz_changes(bigint), public.hz_write(jsonb), public.hz_can_read_file(text), public.hz_can_upload()
+  public.hz_changes(bigint), public.hz_write(jsonb), public.hz_can_read_file(text), public.hz_can_upload(),
+  public.hz_push_save(jsonb), public.hz_push_drop(text)
   to authenticated;
 
 -- ---------------------------------------------------------------- first manager
