@@ -1,0 +1,125 @@
+// הצבות וכניסה לפרויקט — חיבור לשרת (Supabase).
+// The publishable key is public by design. What each user may see or change is
+// decided on the server (sql/20261217_hatzavot.sql), not here.
+(() => {
+  const CFG = window.HZ_CONFIG || {
+    url: "https://yajugfebxmehsiegoutp.supabase.co",
+    key: "sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc"
+  };
+  const BUCKET = "hatzavot", POLL_MS = 10000;
+  const sb = window.supabase.createClient(CFG.url, CFG.key, {
+    auth: { storageKey: "hatzavot-auth", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  });
+  const toEmail = l => { l = String(l || "").trim().toLowerCase(); return l.includes("@") ? l : l + "@hatzavot.invalid"; };
+  const fail = e => { const m = String(e && e.message || e || ""), c = e && e.code;
+    const x = new Error(m); x.code = c === "42501" || /not_allowed/.test(m) ? "permission_denied" : c === "40001" ? "conflict" : "unavailable"; return x; };
+
+  /* ---------- documents: a local copy, refreshed by "what changed since" ---------- */
+  const docs = new Map(); let seq = 0, loaded = false, timer = null, running = null, live = false, onDenied = null;
+  const subs = new Set();
+  const wrap = d => ({ id: d.id, exists: true, version: d.version, data: () => structuredClone(d.data) });
+  function emit(colls) { for (const s of [...subs]) if (!colls || colls.has(s.coll)) s.run(); }
+  async function pull() {
+    if (running) { await running.catch(() => {}); }
+    running = (async () => {
+      const { data, error } = await sb.rpc("hz_changes", { p_since: seq });
+      if (error) { const x = fail(error); if (x.code === "permission_denied" && live && onDenied) onDenied(); throw x; }
+      const ch = new Set();
+      for (const d of data.docs) { docs.set(d.path, d); ch.add(d.coll); }
+      for (const p of data.gone) { if (docs.delete(p)) ch.add(p.slice(0, p.lastIndexOf("/"))); }
+      seq = Math.max(seq, data.seq);
+      const first = !loaded; loaded = true;
+      if (first) emit(); else if (ch.size) emit(ch);
+    })();
+    try { await running; } finally { running = null; }
+  }
+  function loop() { clearTimeout(timer); if (!live) return; timer = setTimeout(async () => { if (!document.hidden) await pull().catch(() => {}); loop(); }, POLL_MS); }
+  document.addEventListener("visibilitychange", () => { if (live && !document.hidden) pull().catch(() => {}); });
+  async function write(ops) {
+    const { data, error } = await sb.rpc("hz_write", { p_ops: ops });
+    if (error) throw fail(error);
+    pull().catch(() => {});
+    return data;
+  }
+  const rid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join("");
+  const listen = (coll, get, cb) => { const s = { coll, run: () => { if (loaded) try { cb(get()); } catch (e) { console.error(e); } } }; subs.add(s); if (loaded) queueMicrotask(s.run); return () => subs.delete(s); };
+  const META = { metadata: { fromCache: false } };
+  const docRef = path => { const i = path.lastIndexOf("/"), coll = path.slice(0, i), id = path.slice(i + 1);
+    const snap = () => { const d = docs.get(path); return d ? { ...wrap(d), ...META } : { id, exists: false, data: () => undefined, ...META }; };
+    return { id, path, get: async () => snap(),
+      set: data => write([{ op: "set", path, data }]), update: data => write([{ op: "update", path, data }]),
+      append: data => write([{ op: "append", path, data }]), delete: () => write([{ op: "delete", path }]),
+      onSnapshot: cb => listen(coll, snap, cb) }; };
+  const collRef = (coll, order) => {
+    const snap = () => { let a = [...docs.values()].filter(d => d.coll === coll);
+      if (order) a = a.filter(d => d.data[order] != null).sort((x, y) => (+x.data[order] || 0) - (+y.data[order] || 0));
+      return { docs: a.map(wrap), ...META }; };
+    return { doc: id => docRef(coll + "/" + (id || rid())), add: async data => { const r = docRef(coll + "/" + rid()); await r.set(data); return r; },
+      orderBy: f => collRef(coll, f), get: async () => snap(), onSnapshot: cb => listen(coll, snap, cb) }; };
+  const db = { collection: c => collRef(c), doc: docRef };
+
+  /* ---------- files: private bucket, opened with links that expire ---------- */
+  const TTL = 3600, urls = new Map(); let want = new Set(), wantP = null;
+  function url(id) {
+    const u = urls.get(id); if (u && u.exp > Date.now()) return Promise.resolve(u.url);
+    want.add(id);
+    if (!wantP) wantP = new Promise(r => setTimeout(r, 30)).then(async () => {
+      const ids = [...want]; want = new Set(); wantP = null; const out = {};
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data } = await sb.storage.from(BUCKET).createSignedUrls(ids.slice(i, i + 100), TTL);
+        for (const x of data || []) if (x.signedUrl) { out[x.path] = x.signedUrl; urls.set(x.path, { url: x.signedUrl, exp: Date.now() + (TTL - 600) * 1000 }); }
+      }
+      return out;
+    });
+    return wantP.then(o => o[id] || "");
+  }
+  // <img data-bsrc="id"> and <a data-bhref="id"> get a fresh link by themselves
+  async function fill(el) {
+    const s = el.getAttribute("data-bsrc"), h = el.getAttribute("data-bhref");
+    if (s) { const u = await url(s); if (u && el.getAttribute("data-bsrc") === s && el.src !== u) el.src = u; }
+    if (h) { const u = await url(h); if (u && el.getAttribute("data-bhref") === h) el.href = u; }
+  }
+  const SEL = "[data-bsrc],[data-bhref]";
+  new MutationObserver(ms => { for (const m of ms) {
+    if (m.type === "attributes") fill(m.target);
+    else for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(SEL)) fill(n); n.querySelectorAll(SEL).forEach(fill); } }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-bsrc", "data-bhref"] });
+  setInterval(() => document.querySelectorAll("[data-bhref]").forEach(fill), 20 * 60000);
+
+  // phone photos are 5-10 MB; 2400 px is plenty and uploads fast from a roof
+  async function shrink(file, type) {
+    if (!/^image\/(jpeg|png|webp)$/.test(type) || file.size < 1500000) return { body: file, type };
+    try {
+      const im = await createImageBitmap(file, { imageOrientation: "from-image" }), k = Math.min(1, 2400 / Math.max(im.width, im.height));
+      const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      const b = await new Promise(r => c.toBlob(r, "image/jpeg", .85));
+      return b && b.size < file.size ? { body: b, type: "image/jpeg" } : { body: file, type };
+    } catch (_) { return { body: file, type }; }
+  }
+  async function putFile(id, body, type) {
+    const { error } = await sb.storage.from(BUCKET).upload(id, body, { contentType: type, upsert: false, cacheControl: "31536000" });
+    if (error) { const x = new Error(error.message); x.exists = /exist|duplicate/i.test(error.message); throw x; }
+  }
+  const assets = { async upload(file, o = {}) {
+    const t = o.type || file.type || "application/octet-stream", s = await shrink(file, t), id = crypto.randomUUID().replace(/-/g, "");
+    await putFile(id, s.body, s.type); return { id, sizeBytes: s.body.size, type: s.type }; } };
+
+  /* ---------- session ---------- */
+  async function users(action, data) {
+    const { data: s } = await sb.auth.getSession(), t = s && s.session && s.session.access_token;
+    const r = await fetch(CFG.url + "/functions/v1/hatzavot-users", { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key, Authorization: "Bearer " + t }, body: JSON.stringify({ action, ...data }) });
+    const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.error || "server_" + r.status); return j;
+  }
+  window.HZ = {
+    db, assets, url, users, putFile, pull, batch: write,
+    async signIn(login, password) { const { error } = await sb.auth.signInWithPassword({ email: toEmail(login), password }); return error; },
+    async signOut() { this.stop(); try { await sb.auth.signOut({ scope: "local" }); } catch (_) {} },
+    async hasSession() { const { data } = await sb.auth.getSession(); return !!(data && data.session); },
+    async me() { const { data, error } = await sb.rpc("hz_me"); if (error) throw fail(error); return data; },
+    async names() { const { data } = await sb.rpc("hz_names"); return data || {}; },
+    async setPassword(p) { const { error } = await sb.auth.updateUser({ password: p }); if (!error) await sb.rpc("hz_password_changed"); return error; },
+    async start(denied) { onDenied = denied; live = true; loop(); await pull(); },
+    stop() { live = false; clearTimeout(timer); docs.clear(); subs.clear(); urls.clear(); seq = 0; loaded = false; }
+  };
+})();
