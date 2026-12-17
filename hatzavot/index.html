@@ -244,11 +244,17 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 .btab tbody tr{cursor:pointer}
 .bwrap{overflow-x:auto}
 @media (max-width:640px){.mcal{grid-template-columns:1fr}.mcal .wd{display:none}.mday{min-height:0}.mday.out,.mday.empty{display:none}}
-.neon{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:800;font-size:16px;color:#06210a;background:#39ff14;border:2px solid #16c60c;border-radius:12px;padding:8px 16px;min-height:46px;cursor:pointer;white-space:nowrap;flex:0 0 auto;animation:neonp 1.1s ease-in-out infinite}
-.neon i{width:13px;height:13px;border-radius:50%;background:#ff1744;animation:neond 1.1s steps(1) infinite}
-@keyframes neonp{0%,100%{box-shadow:0 0 4px 0 rgba(57,255,20,.5)}50%{box-shadow:0 0 18px 6px rgba(57,255,20,.95)}}
-@keyframes neond{0%{background:#ff1744;box-shadow:0 0 8px 3px rgba(255,23,68,.9)}50%{background:#fff;box-shadow:none}}
-@media (prefers-reduced-motion:reduce){.neon{box-shadow:0 0 14px 4px rgba(57,255,20,.9)}.neon i{box-shadow:0 0 8px 3px rgba(255,23,68,.9)}}
+.neon{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:800;font-size:15px;color:#063312;background:#7dffa0;border:1.5px solid #34d565;border-radius:12px;padding:7px 14px;min-height:44px;cursor:pointer;white-space:nowrap;flex:0 0 auto;animation:neonp 2.8s ease-in-out infinite}
+.neon i{width:10px;height:10px;border-radius:50%;background:#12a13f;animation:neond 2.8s ease-in-out infinite}
+@keyframes neonp{0%,100%{box-shadow:0 0 3px 0 rgba(74,255,128,.35)}50%{box-shadow:0 0 12px 3px rgba(74,255,128,.75)}}
+@keyframes neond{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.neon{box-shadow:0 0 9px 2px rgba(74,255,128,.6)}}
+.when{display:inline-block;font-size:13px;font-weight:800;border:1.5px solid;border-radius:999px;padding:2px 12px}
+.when2 button[aria-pressed="true"]{background:var(--wc);color:#fff}.when2 button{min-height:38px;padding:6px 12px;font-size:13px}
+.fcard.notel{background:#e7eaef;color:#4b5563;border-color:#cfd5de;border-top-color:#a8b0bd;cursor:pointer;box-shadow:none}
+.fcard.notel .name,.fcard.notel .addr{color:#4b5563}.fcard.notel .btn{background:#f3f5f8;color:#4b5563;border-color:#cfd5de}.fcard.notel .steps span:not(.ok),.fcard.notel .tag{background:#dde2e9;color:#5b6472}
+:root[data-theme="dark"] .fcard.notel{background:#2a3142;color:#b6bdca;border-color:#3b4458}
+.telin{font:inherit;font-size:16px;width:9.5em;min-height:36px;border:1px solid var(--line);border-radius:9px;background:var(--field);color:var(--fg);padding:4px 8px}
 .pwbox{position:relative;display:block}.pwbox input{padding-inline-end:10px;padding-left:10px;padding-right:54px;width:100%}.pwbox button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:8px;display:grid;place-items:center}.pwbox button[aria-pressed="true"]{color:var(--blue)}
 .devrow{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px}.devrow .t{flex:1}.devrow b{display:block}
 .f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
@@ -483,10 +489,13 @@ function renderPanelSwitch(){
 }
 
 /* ---------- office: alerts ---------- */
+const telDraft={};document.addEventListener("input",e=>{if((e.target.id||"").startsWith("tel_"))telDraft[e.target.id.slice(4)]=e.target.value;});
 let alertsOpen=false;try{alertsOpen=localStorage.getItem("hz_alertsOpen")==="1";}catch(_){}
 const ALERT_MIN=3;
 function renderAlerts(){
+  {const a=document.activeElement;if(a&&a.classList.contains("telin"))return;} // do not redraw under someone who is typing a number
   const A=[];
+  rows.filter(r=>r.contactReqAt&&!telHref(r.phone)).sort((a,b)=>b.contactReqAt-a.contactReqAt).forEach(r=>A.push({c:"var(--bad)",t:`${r.contactReqByName||"השטח"} מבקש פרטי קשר – ${r.name}`,s:`${r.address||""} · חסר מספר נייד של הלקוח · התבקש ${fmtD(r.contactReqAt)}`,b:`${W()?`<input class="telin" id="tel_${esc(r.id)}" type="tel" dir="ltr" inputmode="tel" placeholder="05X-XXXXXXX" aria-label="מספר נייד של ${esc(r.name)}" value="${esc(telDraft[r.id]||"")}"><button class="btn sm primary" type="button" data-telsave="${esc(r.id)}">שמירת המספר</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   rows.filter(doneAt).sort((a,b)=>doneAt(b)-doneAt(a)).forEach(r=>{const p=priState(r);if(p.k==="ok")return;A.push({c:p.k==="none"||p.k==="err"?"var(--bad)":p.k==="wait"?"var(--g2)":"var(--ok)",t:`${p.t} – ${r.name}`,s:p.s,b:`${priBtn(r,p)}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>stage(r)==="ready").sort((a,b)=>isReady(b)-isReady(a)).forEach(r=>{const m=readyMissing(r),ok=!m.length;
     A.push({c:ok?"var(--ok)":"var(--g3)",lamp:ok,t:ok?`מוכן להעברה לקבלן – ${r.name}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}`:pvPending(r)?`נדרשת בחירת אישור PV – ${r.name}`:(isUpg(r)?`הזמנת שדרוג – ${r.name}`:`PV מאושר – ${r.name}`),s:ok?`${r.address||""} · כל השדות והחומרים בתיק. ההעברה לקבלן ידנית – רק אנה או נדב`:`${r.address||""} · חסר להעברה לקבלן: ${m.join(", ")}`,mid:oldStepsHtml(r,W(),true),b:`${ok?`<button class="btn sm primary" type="button" data-send="${esc(r.id)}" ${W()?"":"disabled"}>העברה לקבלן</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
@@ -623,7 +632,8 @@ function renderList(){
   if(!isOffice()&&!words.length)vis=vis.filter(inField);
   if(words.length){}else if(!isOffice())vis=vis.filter(r=>!!doneAt(r)===(stageF==="done"));else if(stageF==="incomplete")vis=vis.filter(r=>missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
   const ord={ready:0,approved:1,layout:2,scheduled:3,new:4,done:5};
-  if(!isOffice())vis.sort((a,b)=>String(a.execDate||"9999").localeCompare(String(b.execDate||"9999"))||(+b.order||0)-(+a.order||0));else
+  const wr=r=>r.installWhen==="now"?0:r.installWhen==="future"?2:1;
+  if(!isOffice())vis.sort((a,b)=>wr(a)-wr(b)||String(a.execDate||"9999").localeCompare(String(b.execDate||"9999"))||(+b.order||0)-(+a.order||0));else
   vis.sort((a,b)=>(ord[stage(a)]-ord[stage(b)])||((+b.order||0)-(+a.order||0)));
   $("listTitle").firstChild.textContent=(!isOffice()?(words.length?"תוצאות חיפוש ":stageF==="done"?"עבודות שהסתיימו ":"תיקים לביצוע "):stageF==="all"?"כל התיקים ":SC[stageF].l+" ");
   $("listSum").textContent=vis.length+" תיקים"+(isOffice()&&stageF!=="all"?" · לחיצה נוספת על השלב מבטלת את הסינון":"");
@@ -646,6 +656,7 @@ function renderList(){
         ${r.sentToContractorAt?`<span class="tag ok">הועבר לקבלן ${fmtD(r.sentToContractorAt)}${r.contractor?" · "+esc(r.contractor):""}</span>`:""}
         ${isOffice()&&m.length&&!r.pvApproved&&!isUpg(r)?`<span class="tag miss">חסר: ${esc(m.join(", "))}</span>`:""}
       </div>
+      ${whenBtns(r)}
       ${stepsHtml(r,true)}
       ${oldStepsHtml(r,W(),true)}
       <div class="foot"><button class="btn sm blue" type="button" data-open="${esc(r.id)}">פתיחת תיק</button>
@@ -736,6 +747,7 @@ function renderFile(){
   </div><div class="linkrow">${map?`<a href="${esc(map)}" target="_blank" rel="noopener">📍 מפה</a>`:""}${nav?`<a href="${esc(nav)}" target="_blank" rel="noopener">🚗 ניווט בוויז</a>`:""}${r.phone&&telHref(r.phone)?`<a href="${telHref(r.phone)}" dir="ltr">${esc(r.phone)}</a>`:""}</div></section>
 
   <section class="blk"><h3>נתוני הזמנה וחשמל <span class="chip" style="--c:${r.pvApproved||isUpg(r)?"var(--ok)":"var(--g1)"}">${r.pvApproved?"PV מאושר "+(r.pvAt?fmtD(r.pvAt):""):isUpg(r)?"שדרוג – לא נדרש PV":"ממתין ל-PV"}</span></h3><div class="grid">
+    <div class="full">${off?whenBtns(r):""}</div>
     <label class="f full">סוג הזמנה<select data-ordertype ${off&&w?"":"disabled"}><option value="new" ${isUpg(r)?"":"selected"}>התקנה חדשה – נדרשים אישור PV ומספר מונה</option><option value="upgrade" ${isUpg(r)?"selected":""}>שדרוג / תוספת למערכת קיימת – ללא PV וללא מונה</option></select></label>
     ${fld("meterNumber","מספר מונה שעליו נרשמה ההזמנה",r,{office:1,ltr:1})}
     ${fld("acKw","הספק AC (קו״ט)",r,{office:1,num:1})}
@@ -747,7 +759,7 @@ function renderFile(){
     ${fld("panelsAc3","הספק פאנלים (AC*3)",r,{office:1,num:1})}${fld("storageKw","קיבולת אגירה",r,{office:1})}
   </div>
   <div class="linkrow">
-    ${off||r.pvShare?fileLink(r.pvFile,"אישור PV","pvFile"):""}${off&&w&&r.pvFile?`<button class="btn sm" type="button" data-pvshare aria-pressed="${!!r.pvShare}">${r.pvShare?"✓ השטח רואה את האישור – ביטול":"הצגת האישור גם לשטח"}</button>`:""}${off?upBtn("pv"+r.id,r.pvFile?"החלפת אישור PV":"📎 צירוף אישור PV",'data-up="pvFile"'):""}
+    ${fileLink(r.pvFile,"אישור PV","pvFile")}${off?upBtn("pv"+r.id,r.pvFile?"החלפת אישור PV":"📎 צירוף אישור PV",'data-up="pvFile"'):""}
     ${off&&w&&!r.pvApproved?`<button class="btn sm ok" type="button" data-pvok>סימון PV מאושר</button>`:""}
     ${off&&w&&r.pvApproved?`<button class="btn sm" type="button" data-pvundo>ביטול סימון PV</button>`:""}
   </div>
@@ -836,17 +848,36 @@ function siteMissing(r){const P=preNow(r),ef=efNow(r),m=[],U=isUpg(r),left=CHECK
   return m;}
 const siteDone=r=>!!((r.entryForm||{}).submittedAt&&(r.preRoof||{}).at);
 const layState=l=>!l?["אין הצבה","var(--g1)"]:l.status==="approved"?["אושרה ע״י הלקוח","var(--ok)"]:["טרם אושרה","var(--g3)"];
+const WHEN={now:["התקנה מידית","#b91c1c","#fee2e2"],future:["התקנה עתידית","#1d4ed8","#dbeafe"]};
+const whenTag=r=>WHEN[r.installWhen]?`<span class="when" style="color:${WHEN[r.installWhen][1]};background:${WHEN[r.installWhen][2]};border-color:${WHEN[r.installWhen][1]}">${WHEN[r.installWhen][0]}</span>`:"";
+const whenBtns=r=>`<div class="linkrow" role="group" aria-label="מועד ההתקנה"><span class="hint">מועד התקנה (מוצג לקבלן):</span><span class="yn when2">${Object.entries(WHEN).map(([k,x])=>`<button type="button" data-when="${k}" data-cid="${esc(r.id)}" aria-pressed="${r.installWhen===k}" style="--wc:${x[1]}" ${W()?"":"disabled"}>${x[0]}</button>`).join("")}</span></div>`;
+// the contractor works by the PV approval, so it is always there. Two approvals and no choice yet: both are shown, marked as such
+function pvBlock(r){if(isUpg(r)&&!r.pvFile)return"";const c=(r.pvCandidates||[]).filter(x=>x&&x.file);
+  if(c.length>1&&!r.pvChoiceAt)return `<p class="note" style="margin:10px 0 0"><b>${c.length} אישורי PV לתיק.</b> המשרד עוד לא בחר איזה מהם קובע.</p>${c.map(x=>`<div class="linkrow">${fileLink(x.file,"PV "+(x.ref||""))}</div>`).join("")}`;
+  return `<div class="linkrow">${r.pvFile?fileLink(r.pvFile,"אישור PV"):`<span class="tag">${r.pvApproved?"PV אושר, הקובץ עוד לא צורף":"אין עדיין אישור PV"}</span>`}</div>`;}
 const until=t=>{const x=new Date(t+DAY);return fmtD(+x)+" בשעה "+x.toTimeString().slice(0,5);};
 function fieldCard(r){
   const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),L=curLay(r),c=d?"var(--ok)":siteDone(r)||L?"var(--g2)":"var(--sun)";
-  return `<article class="card fcard" style="--c:${c}"><div class="top"><div><h3 class="name">${esc(r.name)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
+  const noTel=!tel&&!d;
+  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
     ${d?`<p class="hint" style="margin:0">אפשר לעדכן עד ${until(d)}, ואז התיק יירד מהרשימה.</p>`:""}
-    ${r.execDate||isUpg(r)?`<div class="meta">${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}</div>`:""}
+    ${r.execDate||isUpg(r)||r.installWhen||noTel?`<div class="meta">${whenTag(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}</div>`:""}
     <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
     <div class="f3"><button class="btn primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button>
       ${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:`<button class="btn" type="button" disabled>${ICO.nav} אין כתובת</button>`}
-      ${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:`<button class="btn" type="button" disabled>${ICO.tel} אין מספר</button>`}</div></article>`;
+      ${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:`<button class="btn" type="button" ${d?"disabled":`data-notelb="${esc(r.id)}"`}>${ICO.tel} אין מספר</button>`}</div></article>`;
 }
+function askPhone(id){const r=rows.find(x=>x.id===id);if(!r)return;const a=r.contactReqAt;
+  mini(`<div class="shead"><h2>חסר מספר נייד של הלקוח</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""}</p>${a?`<p class="hint">הבקשה נשלחה למשרד ב-${fmtD(a)} בשעה ${new Date(a).toTimeString().slice(0,5)}. כשהמספר יתווסף, כפתור החיוג יופעל.</p>`:'<p class="hint">אפשר לבקש מהמשרד להשלים את המספר.</p>'}${W()?`<button class="btn ${a?"":"primary"} fwide" type="button" data-askphone="${esc(id)}">${a?"לבקש שוב":"בקש מהמשרד"}</button>`:""}`,"#94a3b8");}
+document.addEventListener("click",async e=>{
+  const ab=e.target.closest("[data-askphone]");if(ab){const id=ab.dataset.askphone,r=rows.find(x=>x.id===id);if(!r)return;ab.disabled=true;
+    if(await patch(id,{contactReqAt:now()})){await notify("contact_"+id+"_"+now(),{type:"contact",to:"anna",clientId:id,text:`${myNm} מבקש פרטי קשר של הלקוח ${r.name||""}`});await HZ.pull().catch(()=>{});closeMini();say2("הבקשה נשלחה למשרד");}else ab.disabled=false;return;}
+  const b=e.target.closest("[data-notelb]");if(b){askPhone(b.dataset.notelb);return;}
+  const c=e.target.closest("[data-notel]");if(c&&!e.target.closest("button,a"))askPhone(c.dataset.notel);
+  const sv=e.target.closest("[data-telsave]");if(sv&&isOffice()&&W()){const i=$("tel_"+sv.dataset.telsave),v=i.value.trim(),n=v.replace(/\D/g,"");if(n.length<9){i.focus();toast("להזין מספר טלפון מלא");return;}
+    sv.disabled=true;if(await patch(sv.dataset.telsave,{phone:n.length===10?n.slice(0,3)+"-"+n.slice(3):v}))await HZ.pull().catch(()=>{});else sv.disabled=false;}
+});
+function say2(t){toast(t);const b=$("toastBox");b.style.background="#15803d";setTimeout(()=>{b.style.background="#d32f2f";},4000);}
 let fEditLay=false;
 function renderField(r){
   const w=W(),P=preNow(r),it=P.items||{},ef=efNow(r),L=lays(r),cur=curLay(r),U=isUpg(r),nav=wazeUrl(r),tel=telHref(r.phone),ro=w?"":"readonly",dis=w?"":"disabled",d=doneAt(r);
@@ -856,13 +887,13 @@ function renderField(r){
   const step=(n,t,chip,c,body,id)=>`<section class="blk fstep ${n===1||c==="var(--ok)"?"okstep":""}" id="${id}"><h3><span class="num">${n===1||c==="var(--ok)"?"✓":n}</span>${t}${chip?`<span class="chip" style="--c:${c}">${chip}</span>`:""}</h3>${body}</section>`;
   const sd=siteDone(r),showForm=w&&(!L.length||fEditLay),b=cur||{};
   $("fileSheet").style.setProperty("--c",d?"var(--ok)":"var(--sun)");
-  $("fileSheet").innerHTML=`<div class="shead"><div><h2 id="fTitle">${esc(r.name||"")}</h2><div class="addr">ביצוע דיווח</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
+  $("fileSheet").innerHTML=`<div class="shead"><div><h2 id="fTitle">${esc(r.name||"")}</h2><div class="addr">ביצוע דיווח ${whenTag(r)}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
   ${step(1,"פרטי הלקוח","","",`${r.fieldNote?`<p class="note" style="white-space:pre-wrap"><b>הערה מהמשרד:</b> ${esc(r.fieldNote)}</p>`:""}
     <dl class="fdl">${row("כתובת",r.address)}${row("טלפון",r.phone)}${row("מיקום הגג",r.roofLocation)}${row("סוג גג",r.roof)}${row("סוג הזמנה",U?"שדרוג":"התקנה חדשה")}${row("הספק AC",r.acKw&&r.acKw+" קו״ט")}${row("הספק DC",r.dcKw&&r.dcKw+" קו״ט")}${row("ממיר",r.inverter)}${row("אגירה",r.storageKw)}${row("גודל חיבור",r.connection)}${row("מונה שבהזמנה",r.meterNumber)}${row("מונה ייצור",r.hasProdMeter===true?"נדרש":r.hasProdMeter===false?"לא נדרש":"")}${row("מס׳ PV",r.pvRef)}${row("תאריך ביצוע",fmtIso(r.execDate))}</dl>
     ${r.meterVerify?'<p class="hint" style="color:var(--bad)">מספר המונה נרשם מכתב יד – לאמת באתר.</p>':""}
     <div class="f2">${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:""}${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:""}</div>
     ${(r.roofPhotos||[]).some(p=>p&&p.id)?`<p class="hint" style="margin:10px 0 4px">תמונות הגג</p><div class="efph">${thumbs(r.roofPhotos.filter(p=>p&&p.id))}</div>`:""}
-    <div class="linkrow">${fileLink(r.measureFile,"מדידה")}${r.pvShare?fileLink(r.pvFile,"אישור PV"):""}</div>`,"st1")}
+    ${pvBlock(r)}<div class="linkrow">${fileLink(r.measureFile,"מדידה")}</div>`,"st1")}
   ${step(2,"טופס כניסה לאתר",sd?"הוגש "+fmtD(r.entryForm.submittedAt):"לא הוגש",sd?"var(--ok)":"var(--g3)",`
     ${CHECK.map(([k,l])=>`<div class="fchk ${it[k]==="issue"?"bad":""}"><div class="lbl">${l}</div><div class="tri">${[["ok","תקין"],["issue","בעיה"],["na","לא רלוונטי"]].map(([v,t])=>`<button type="button" data-fchk="${k}" data-v="${v}" aria-pressed="${it[k]===v}" ${dis}>${t}</button>`).join("")}</div><div class="efph">${thumbs(chkPhotos(r,k))}${cam(k,l)}</div></div>`).join("")}
     <div class="grid" style="margin-top:12px">
@@ -1156,7 +1187,7 @@ function showAccount(){
 const iPhone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
 async function renderDevice(box){
   const [bo,ps]=await Promise.all([HZ.bio.ok(),HZ.push.current().catch(()=>null)]);if(!$(box))return;
-  const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOk=HZ.push.ok(),pOn=!!(ps&&Notification.permission==="granted"),who=officeRole()?"כשקבלן מחזיר תיק":"כשנכנסת עבודה חדשה או שיש בה שינוי";
+  const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOk=HZ.push.ok(),pOn=!!(ps&&Notification.permission==="granted"),who=officeRole()?"כשקבלן מחזיר תיק או מבקש פרטי קשר":"כשנכנסת עבודה חדשה או שיש בה שינוי";
   const row=(t,h,k,on,can)=>`<div class="devrow"><div class="t"><b>${t}</b><span class="hint">${h}</span></div>${can?`<button class="btn sm ${on?"":"ok"}" type="button" data-dev="${k}" data-on="${on?1:""}" data-box="${box}">${on?"כיבוי":"הפעלה"}</button>`:""}</div>`;
   $(box).innerHTML=row("התראות במכשיר הזה",pOn?"פועלות – "+who:pOk?(Notification.permission==="denied"?"חסומות בהגדרות הדפדפן. יש לאפשר התראות לאתר הזה ולנסות שוב":"הודעה קופצת "+who):iPhone&&!standalone?"באייפון צריך קודם להוסיף את האפליקציה למסך הבית: שיתוף ← הוספה למסך הבית, ולפתוח אותה משם":"הדפדפן הזה לא תומך בהתראות","push",pOn,pOk&&Notification.permission!=="denied")
     +(pOn?`<button class="btn sm" type="button" data-devtest style="margin-top:6px">שליחת התראת ניסיון</button>`:"")
@@ -1249,8 +1280,8 @@ document.addEventListener("click",async e=>{
   if(t.id==="acSave"){await saveMyPassword("ac");return;}
   if(t.id==="usrBtn"){showUsers();return;}
   if(!W())return;
+  const wn=t.closest("[data-when]");if(wn&&isOffice()){const r=rows.find(x=>x.id===wn.dataset.cid),v=r.installWhen===wn.dataset.when?null:wn.dataset.when;r.installWhen=v;document.querySelectorAll(`[data-when][data-cid="${wn.dataset.cid}"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.when===v));await patch(r.id,{installWhen:v});return;}
   const ug=t.closest("[data-upg]");if(ug&&isOffice()){await patch(ug.dataset.cid,{orderType:ug.dataset.upg});return;}
-  if(t.closest("[data-pvshare]")&&isOffice()){const r=rows.find(x=>x.id===openId);await patch(openId,{pvShare:!r.pvShare});return;}
   const yn=t.closest("[data-yn]");if(yn&&efDraft){efDraft[yn.dataset.yn]=efDraft[yn.dataset.yn]===yn.dataset.v?"":yn.dataset.v;document.querySelectorAll(`[data-yn="${yn.dataset.yn}"]`).forEach(b=>b.setAttribute("aria-pressed",efDraft[yn.dataset.yn]===b.dataset.v));if(yn.dataset.yn==="prodMeter"&&$("efProdBox")){const r=rows.find(x=>x.id===efFor);$("efProdBox").hidden=!(r&&needProd(r,efDraft));}return;}
   const eph=t.closest("[data-efph]");if(eph&&assets&&efFor){const k=eph.dataset.efph,id=efFor;
     pick("image/*",async f=>{busy["ef_"+k]=true;const r0=rows.find(x=>x.id===id);if($("efPh")&&r0)$("efPh").innerHTML=efPhotosHtml(r0);

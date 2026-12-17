@@ -1,6 +1,6 @@
 // שומר את מסך האפליקציה כדי שייפתח מהר גם בקליטה חלשה.
 // נתונים וקבצים של לקוחות לא נשמרים כאן.
-const CACHE = "hatzavot-v3";
+const CACHE = "hatzavot-v4";
 const SHELL = ["./", "index.html", "backend.js", "config.js", "lib/supabase.js", "logo.png", "icons/icon-192.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))));
 self.addEventListener("fetch", e => {
