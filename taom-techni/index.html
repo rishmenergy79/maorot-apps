@@ -2265,7 +2265,6 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 const { data, error } = await sb
                     .from("coordinations")
                     .select("id, created_at, status, customer:data->customer")
-                    .eq("user_id", userId)
                     .eq("status", "draft")
                     .order("created_at", { ascending: false });
                 if (error)
@@ -2329,12 +2328,12 @@ function TourMapScreen({ userId, onEdit, onBack }) {
         if (!approx)
             setSaving(true);
         try {
-            const { data, error } = await sb.from("coordinations").select("data").eq("id", rowId).eq("user_id", userId).single();
+            const { data, error } = await sb.from("coordinations").select("data").eq("id", rowId).single();
             if (error)
                 throw error;
             const d = data.data || {};
             const cust = { ...(d.customer || {}), lat, lng, geoApprox: !!approx };
-            const { error: e2 } = await sb.from("coordinations").update({ data: { ...d, customer: cust } }).eq("id", rowId).eq("user_id", userId);
+            const { error: e2 } = await sb.from("coordinations").update({ data: { ...d, customer: cust } }).eq("id", rowId);
             if (e2)
                 throw e2;
             setRows((prev) => (prev || []).map((r) => r.id === rowId ? { ...r, customer: { ...(r.customer || {}), lat, lng, geoApprox: !!approx } } : r));
@@ -2593,7 +2592,6 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
                 const { data, error } = await sb
                     .from("coordinations")
                     .select("id, created_at, status, customer:data->customer")
-                    .eq("user_id", userId)
                     .order("created_at", { ascending: false });
                 if (error)
                     throw error;
@@ -2615,7 +2613,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
     const fetchFull = async (row) => {
         if (!row || !row._light)
             return row;
-        const { data, error } = await sb.from("coordinations").select("*").eq("id", row.id).eq("user_id", userId).single();
+        const { data, error } = await sb.from("coordinations").select("*").eq("id", row.id).single();
         if (error)
             throw error;
         return data;
@@ -2810,7 +2808,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
         setDeleting(true);
         try {
             const ids = Array.from(checkedIds);
-            const { error } = await sb.from("coordinations").delete().in("id", ids).eq("user_id", userId);
+            const { error } = await sb.from("coordinations").delete().in("id", ids);
             if (error)
                 throw error;
             setRows((prev) => (prev || []).filter((r) => !checkedIds.has(r.id)));
@@ -3084,7 +3082,7 @@ function CoordinationApp({ session }) {
                         .from("coordinations")
                         .update({ data: payload, updated_at: new Date().toISOString() })
                         .eq("id", rowIdRef.current)
-                        .eq("user_id", userId);
+                        ;
                     if (error)
                         throw error;
                 }
@@ -3116,8 +3114,7 @@ function CoordinationApp({ session }) {
                 await sb
                     .from("coordinations")
                     .update({ status: "completed", updated_at: new Date().toISOString() })
-                    .eq("id", finishedId)
-                    .eq("user_id", userId);
+                    .eq("id", finishedId);
             }
             catch (e) {
                 console.error(e);
@@ -3170,15 +3167,14 @@ function CoordinationApp({ session }) {
                 await sb
                     .from("coordinations")
                     .update({ status: "completed", updated_at: new Date().toISOString() })
-                    .eq("id", rowIdRef.current)
-                    .eq("user_id", userId);
+                    .eq("id", rowIdRef.current);
             }
             catch (e) {
                 console.error(e);
             }
         }
         try {
-            await sb.from("coordinations").update({ status: "draft" }).eq("id", row.id).eq("user_id", userId);
+            await sb.from("coordinations").update({ status: "draft" }).eq("id", row.id);
         }
         catch (e) {
             console.error(e);
