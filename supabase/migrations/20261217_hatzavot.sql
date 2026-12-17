@@ -110,29 +110,25 @@ language sql immutable set search_path = '' as $$
             then '{"manualOk":{"at":1}}'::jsonb else '{}'::jsonb end
 $$;
 
-create or replace function public.hz_still_open(d jsonb) returns boolean
-language sql stable set search_path = '' as $$
-  select case when jsonb_typeof(d->'workDoneAt') = 'number'
-    then (d->>'workDoneAt')::numeric > extract(epoch from now()) * 1000 - 86400000 else true end
-$$;
-
 -- May this client be shown to a field user / contractor?
--- A finished job stays with him for 24 hours (for corrections) and then leaves his panel.
+-- A finished job stays in his panel; it is never taken away because time passed.
 create or replace function public.hz_client_visible(d jsonb, p_role text, p_contractor text) returns boolean
 language sql stable set search_path = '' as $$
   -- coalesce: a missing field must read as "no", never as "unknown"
   select coalesce(case p_role
     when 'manager' then true when 'office' then true when 'viewer' then true
-    when 'field' then public.hz_still_open(d) and (d->>'pvApproved' = 'true' or d->>'orderType' = 'upgrade'
+    when 'field' then (d->>'pvApproved' = 'true' or d->>'orderType' = 'upgrade'
          or jsonb_typeof(d->'manualOk') = 'object' or coalesce(d#>>'{adminNote,flag}','') <> ''
          or coalesce(d->>'execDate','') <> '' or coalesce(d->>'sentToContractorAt','') <> ''
          or coalesce(d->>'measurer','') <> '' or coalesce(d->>'workDoneAt','') <> ''
          or (jsonb_typeof(d->'layouts') = 'array' and d#>>'{layouts,-1,status}' = 'approved'))
-    when 'contractor' then public.hz_still_open(d) and public.hz_norm(p_contractor) <> ''
+    when 'contractor' then public.hz_norm(p_contractor) <> ''
          and public.hz_norm(d->>'contractor') = public.hz_norm(p_contractor)
          and (coalesce(d->>'sentToContractorAt','') <> '' or coalesce(d->>'execDate','') <> '')
     else false end, false)
 $$;
+-- The former 24-hour rule, no longer used.
+drop function if exists public.hz_still_open(jsonb);
 
 -- ---------------------------------------------------------------- session
 create or replace function public.hz_me() returns jsonb
@@ -428,7 +424,7 @@ create policy hz_files_insert on storage.objects for insert to authenticated
 revoke all on function public.hz_role(), public.hz_norm(text), public.hz_field_view(jsonb),
   public.hz_client_visible(jsonb, text, text), public.hz_me(), public.hz_password_changed(), public.hz_names(),
   public.hz_changes(bigint), public.hz_write(jsonb), public.hz_can_read_file(text), public.hz_can_upload(),
-  public.hz_still_open(jsonb), public.hz_push_save(jsonb), public.hz_push_drop(text), public.hz_push_claim(),
+  public.hz_push_save(jsonb), public.hz_push_drop(text), public.hz_push_claim(),
   public.hz_push_events(text, jsonb, jsonb, uuid, boolean)
   from public, anon, authenticated;
 grant execute on function public.hz_push_claim() to service_role;
