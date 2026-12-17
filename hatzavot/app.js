@@ -161,12 +161,17 @@ function renderPanelSwitch(){
 
 /* ---------- office: alerts ---------- */
 const telDraft={};document.addEventListener("input",e=>{if((e.target.id||"").startsWith("tel_"))telDraft[e.target.id.slice(4)]=e.target.value;});
+// "אתר בפריוריטי": the click is a request; the sync job reads the customer card in Priority and answers in
+// phoneLookupDoneAt + phoneLookupError (empty when the number was found and saved) and agentName
+const telWait=r=>!!r.phoneLookupAt&&!(r.phoneLookupDoneAt>=r.phoneLookupAt);
+const telFindNote=r=>telWait(r)?" · ממתין לאיתור בפריוריטי (בסבב הקרוב: 8:39, 13:39, 19:39 בימים א׳–ה׳)":r.phoneLookupDoneAt&&r.phoneLookupError?` · ${r.phoneLookupError} – ${r.agentName?`לפנות לסוכן ${r.agentName} שישיג את המספר`:"לפנות לסוכן שישיג את המספר (שם הסוכן לא רשום בהזמנה)"}`:"";
+const telFindBtn=r=>`<button class="btn sm blue" type="button" data-telfind="${esc(r.id)}" ${telWait(r)?"disabled":""}>${telWait(r)?"✓ ממתין לאיתור":r.phoneLookupDoneAt&&r.phoneLookupError?"לאתר שוב בפריוריטי":"אתר בפריוריטי"}</button>`;
 let alertsOpen=false;try{alertsOpen=localStorage.getItem("hz_alertsOpen")==="1";}catch(_){}
 const ALERT_MIN=3;
 function renderAlerts(){
   {const a=document.activeElement;if(a&&a.classList.contains("telin"))return;} // do not redraw under someone who is typing a number
   const A=[];
-  rows.filter(r=>r.contactReqAt&&!telHref(r.phone)).sort((a,b)=>b.contactReqAt-a.contactReqAt).forEach(r=>A.push({c:"var(--bad)",t:`${r.contactReqByName||"השטח"} מבקש פרטי קשר – ${r.name}`,s:`${r.address||""} · חסר מספר נייד של הלקוח · התבקש ${fmtD(r.contactReqAt)}`,b:`${W()?`<input class="telin" id="tel_${esc(r.id)}" type="tel" dir="ltr" inputmode="tel" placeholder="05X-XXXXXXX" aria-label="מספר נייד של ${esc(r.name)}" value="${esc(telDraft[r.id]||"")}"><button class="btn sm primary" type="button" data-telsave="${esc(r.id)}">שמירת המספר</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
+  rows.filter(r=>r.contactReqAt&&!telHref(r.phone)).sort((a,b)=>b.contactReqAt-a.contactReqAt).forEach(r=>A.push({c:"var(--bad)",t:`${r.contactReqByName||"השטח"} מבקש פרטי קשר – ${r.name}`,s:`${r.address||""} · חסר מספר נייד של הלקוח · התבקש ${fmtD(r.contactReqAt)}${telFindNote(r)}`,b:`${W()?`${telFindBtn(r)}<input class="telin" id="tel_${esc(r.id)}" type="tel" dir="ltr" inputmode="tel" placeholder="05X-XXXXXXX" aria-label="מספר נייד של ${esc(r.name)}" value="${esc(telDraft[r.id]||"")}"><button class="btn sm primary" type="button" data-telsave="${esc(r.id)}">שמירת המספר</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   rows.filter(doneAt).sort((a,b)=>doneAt(b)-doneAt(a)).forEach(r=>{const p=priState(r);if(p.k==="ok")return;A.push({c:p.k==="none"||p.k==="err"?"var(--bad)":p.k==="wait"?"var(--g2)":"var(--ok)",t:`${p.t} – ${r.name}`,s:p.s,b:`${priBtn(r,p)}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>stage(r)==="ready").sort((a,b)=>isReady(b)-isReady(a)).forEach(r=>{const m=readyMissing(r),ok=!m.length;
     A.push({c:ok?"var(--ok)":"var(--g3)",lamp:ok,t:ok?`מוכן להעברה לקבלן – ${r.name}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}`:pvPending(r)?`נדרשת בחירת אישור PV – ${r.name}`:(isUpg(r)?`הזמנת שדרוג – ${r.name}`:`PV מאושר – ${r.name}`),s:ok?`${r.address||""} · כל השדות והחומרים בתיק. ההעברה לקבלן ידנית – רק אנה או נדב`:`${r.address||""} · חסר להעברה לקבלן: ${m.join(", ")}`,mid:(ok?whenBtns(r):"")+oldStepsHtml(r,W(),true),b:`${ok?`<button class="btn sm primary" type="button" data-send="${esc(r.id)}" ${W()?"":"disabled"}>העברה לקבלן</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
@@ -550,6 +555,7 @@ document.addEventListener("click",async e=>{
     if(await patch(id,{contactReqAt:now()})){await notify("contact_"+id+"_"+now(),{type:"contact",to:"anna",clientId:id,text:`${myNm} מבקש פרטי קשר של הלקוח ${r.name||""}`});await HZ.pull().catch(()=>{});closeMini();say2("הבקשה נשלחה למשרד");}else ab.disabled=false;return;}
   const b=e.target.closest("[data-notelb]");if(b){askPhone(b.dataset.notelb);return;}
   const c=e.target.closest("[data-notel]");if(c&&!e.target.closest("button,a"))askPhone(c.dataset.notel);
+  const tf=e.target.closest("[data-telfind]");if(tf&&isOffice()&&W()){tf.disabled=true;if(await patch(tf.dataset.telfind,{phoneLookupAt:now()})){await HZ.pull().catch(()=>{});say2("הבקשה נרשמה – המספר יאותר בפריוריטי בסבב הקרוב");}else tf.disabled=false;return;}
   const sv=e.target.closest("[data-telsave]");if(sv&&isOffice()&&W()){const i=$("tel_"+sv.dataset.telsave),v=i.value.trim(),n=v.replace(/\D/g,"");if(n.length<9){i.focus();toast("להזין מספר טלפון מלא");return;}
     sv.disabled=true;if(await patch(sv.dataset.telsave,{phone:n.length===10?n.slice(0,3)+"-"+n.slice(3):v}))await HZ.pull().catch(()=>{});else sv.disabled=false;}
 });
