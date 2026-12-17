@@ -39,6 +39,7 @@
     const { data, error } = await sb.rpc("hz_write", { p_ops: ops });
     if (error) throw fail(error);
     pull().catch(() => {});
+    if (ops.some(o => /^clients\/[^/]+$/.test(o.path))) users("push_flush").catch(() => {});
     return data;
   }
   const rid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join("");
@@ -111,11 +112,50 @@
     const r = await fetch(CFG.url + "/functions/v1/hatzavot-users", { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key, Authorization: "Bearer " + t }, body: JSON.stringify({ action, ...data }) });
     const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.error || "server_" + r.status); return j;
   }
+  /* ---------- push on this device ---------- */
+  const u8 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const push = {
+    ok: () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
+    async current() { if (!this.ok()) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; },
+    async on() {
+      if (await Notification.requestPermission() !== "granted") return "denied";
+      const { key } = await users("push_key"), r = await navigator.serviceWorker.ready;
+      let s = await r.pushManager.getSubscription();
+      if (s && btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey || []))) !== btoa(String.fromCharCode(...u8(key)))) { await s.unsubscribe(); s = null; }
+      s = s || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
+      const { error } = await sb.rpc("hz_push_save", { p: s.toJSON() }); if (error) throw fail(error);
+      return "on";
+    },
+    async off() { const s = await this.current(); if (s) { await sb.rpc("hz_push_drop", { p_endpoint: s.endpoint }); await s.unsubscribe(); } },
+    // the phone may have been used by someone else before: make sure the device is registered to whoever is signed in
+    async renew() { const s = await this.current(); if (s && Notification.permission === "granted") await sb.rpc("hz_push_save", { p: s.toJSON() }); },
+    test: () => users("push_test")
+  };
+  /* ---------- fingerprint / face: locks the signed-in session on this device ---------- */
+  const BK = "hatzavot-bio", rnd = n => crypto.getRandomValues(new Uint8Array(n)), b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const bio = {
+    get() { try { return JSON.parse(localStorage.getItem(BK)); } catch (_) { return null; } },
+    async ok() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (_) { return false; } },
+    async on(me) {
+      const c = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { id: location.hostname, name: "מאורות – הצבות" }, user: { id: new TextEncoder().encode(me.id), name: me.login || me.name, displayName: me.name },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], timeout: 60000, attestation: "none",
+        authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" } } });
+      localStorage.setItem(BK, JSON.stringify({ uid: me.id, name: me.name, id: b64u(c.rawId) }));
+    },
+    async check() {
+      const x = this.get(); if (!x) return false;
+      const c = await navigator.credentials.get({ publicKey: { challenge: rnd(32), rpId: location.hostname, timeout: 60000, userVerification: "required", allowCredentials: [{ type: "public-key", id: u8(x.id), transports: ["internal"] }] } });
+      return b64u(c.rawId) === x.id && !!(new Uint8Array(c.response.authenticatorData)[32] & 4); // bit 2 = the person was verified
+    },
+    off() { localStorage.removeItem(BK); }
+  };
   window.HZ = {
+    push, bio,
     db, assets, url, users, putFile, pull, batch: write,
     async signIn(login, password) { const { error } = await sb.auth.signInWithPassword({ email: toEmail(login), password }); return error; },
-    async signOut() { this.stop(); try { await sb.auth.signOut({ scope: "local" }); } catch (_) {} },
+    async signOut() { this.stop(); bio.off(); try { await push.off(); } catch (_) {} try { await sb.auth.signOut({ scope: "local" }); } catch (_) {} },
     async hasSession() { const { data } = await sb.auth.getSession(); return !!(data && data.session); },
+    async sessionUser() { const { data } = await sb.auth.getSession(); return data && data.session && data.session.user && data.session.user.id || null; },
     async me() { const { data, error } = await sb.rpc("hz_me"); if (error) throw fail(error); return data; },
     async names() { const { data } = await sb.rpc("hz_names"); return data || {}; },
     async setPassword(p) { const { error } = await sb.auth.updateUser({ password: p }); if (!error) await sb.rpc("hz_password_changed"); return error; },

@@ -244,6 +244,13 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 .btab tbody tr{cursor:pointer}
 .bwrap{overflow-x:auto}
 @media (max-width:640px){.mcal{grid-template-columns:1fr}.mcal .wd{display:none}.mday{min-height:0}.mday.out,.mday.empty{display:none}}
+.neon{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:800;font-size:16px;color:#06210a;background:#39ff14;border:2px solid #16c60c;border-radius:12px;padding:8px 16px;min-height:46px;cursor:pointer;white-space:nowrap;flex:0 0 auto;animation:neonp 1.1s ease-in-out infinite}
+.neon i{width:13px;height:13px;border-radius:50%;background:#ff1744;animation:neond 1.1s steps(1) infinite}
+@keyframes neonp{0%,100%{box-shadow:0 0 4px 0 rgba(57,255,20,.5)}50%{box-shadow:0 0 18px 6px rgba(57,255,20,.95)}}
+@keyframes neond{0%{background:#ff1744;box-shadow:0 0 8px 3px rgba(255,23,68,.9)}50%{background:#fff;box-shadow:none}}
+@media (prefers-reduced-motion:reduce){.neon{box-shadow:0 0 14px 4px rgba(57,255,20,.9)}.neon i{box-shadow:0 0 8px 3px rgba(255,23,68,.9)}}
+.pwbox{position:relative;display:block}.pwbox input{padding-inline-end:10px;padding-left:10px;padding-right:54px;width:100%}.pwbox button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:8px;display:grid;place-items:center}.pwbox button[aria-pressed="true"]{color:var(--blue)}
+.devrow{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px}.devrow .t{flex:1}.devrow b{display:block}
 .f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .f3 .btn,.f2 .btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:50px;padding:6px;white-space:normal;text-align:center;line-height:1.25}
 .lay3 .btn{font-size:14px;min-height:58px}.btn.wait{background:var(--warnS);border-color:var(--g3)}
@@ -382,7 +389,10 @@ const officeRole=()=>role==="manager"||role==="office"||role==="viewer";
 const isOffice=()=>panel==="office"&&officeRole();
 const ROLES=[["manager","מנהל – הכל, כולל משתמשים"],["office","משרד – גישה מלאה"],["viewer","משרד – צפייה בלבד"],["field","שטח – פאנל שטח בלבד"],["contractor","קבלן – רק תיקים שהועברו אליו"]];
 // the server has already removed everything this user may not see
-const visibleRows=a=>a;
+const DAY=864e5;
+// a finished job leaves the field panel after 24 hours (the server enforces the same rule)
+const visibleRows=a=>officeRole()?a:a.filter(r=>!r.workDoneAt||r.workDoneAt>now()-DAY);
+setInterval(()=>{if(role&&!officeRole()&&allRows.length){const v=visibleRows(allRows);if(v.length!==rows.length){rows=v;renderAll();}}},30000);
 // every step is judged on its own: done = green, the next one to handle = orange, the rest = grey
 const STEPS=[
  [r=>r.pvApproved||isUpg(r),r=>r.pvApproved?"PV אושר":isUpg(r)?"שדרוג – ללא PV":"ממתין ל-PV"],
@@ -456,7 +466,7 @@ function renderPipe(){
   const cnt={};STAGES.forEach(s=>cnt[s.k]=0);
   rows.forEach(r=>{cnt[stage(r)]++;if(missing(r).length)cnt.incomplete++;});
   if(!isOffice()){const o=rows.filter(r=>inField(r)),n=o.filter(doneAt).length;if(stageF!=="done")stageF="all";
-    $("pipe").innerHTML=`<div class="seg fseg" role="group" aria-label="סינון תיקים">${[["all","לביצוע",o.length-n],["done","הסתיימו",n]].map(([k,l,c])=>`<button type="button" data-fseg="${k}" aria-pressed="${stageF===k}">${l} (${c})</button>`).join("")}</div>`;
+    $("pipe").innerHTML=`<div class="seg fseg" role="group" aria-label="סינון תיקים">${[["all","לביצוע",o.length-n],["done","הסתיימו ב-24 שעות",n]].map(([k,l,c])=>`<button type="button" data-fseg="${k}" aria-pressed="${stageF===k}">${l} (${c})</button>`).join("")}</div>`;
     $("bellN").hidden=true;$("bellBtn").hidden=true;return;}
   $("pipe").innerHTML=STAGES.map(s=>`<button class="pst" type="button" data-stage="${s.k}" style="--c:${s.c}" aria-pressed="${stageF===s.k}"><b>${cnt[s.k]}</b><span>${s.l}</span></button>`).join("");
   const unread=notifs.filter(n=>n.to==="anna"&&!n.read).length;
@@ -826,9 +836,11 @@ function siteMissing(r){const P=preNow(r),ef=efNow(r),m=[],U=isUpg(r),left=CHECK
   return m;}
 const siteDone=r=>!!((r.entryForm||{}).submittedAt&&(r.preRoof||{}).at);
 const layState=l=>!l?["אין הצבה","var(--g1)"]:l.status==="approved"?["אושרה ע״י הלקוח","var(--ok)"]:["טרם אושרה","var(--g3)"];
+const until=t=>{const x=new Date(t+DAY);return fmtD(+x)+" בשעה "+x.toTimeString().slice(0,5);};
 function fieldCard(r){
   const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),L=curLay(r),c=d?"var(--ok)":siteDone(r)||L?"var(--g2)":"var(--sun)";
-  return `<article class="card fcard" style="--c:${c}"><div class="top"><div><h3 class="name">${esc(r.name)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div><span class="chip" style="--c:${c}">${d?"העבודה הסתיימה":siteDone(r)||L?"בעבודה":"לביצוע"}</span></div>
+  return `<article class="card fcard" style="--c:${c}"><div class="top"><div><h3 class="name">${esc(r.name)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
+    ${d?`<p class="hint" style="margin:0">אפשר לעדכן עד ${until(d)}, ואז התיק יירד מהרשימה.</p>`:""}
     ${r.execDate||isUpg(r)?`<div class="meta">${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}</div>`:""}
     <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
     <div class="f3"><button class="btn primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button>
@@ -870,7 +882,7 @@ function renderField(r){
       <div class="linkrow"><button class="btn" type="button" data-flfile>📎 צירוף קובץ הצבה</button><span class="hint" id="flFileL">${fLayFile?esc(fLayFile.name):"PDF, תמונה או שרטוט"}</span></div>
       <button class="btn blue fwide" type="button" data-flsave>${cur?"שמירת ההצבה המעודכנת":"שמירת ההצבה"}</button><p class="hint" id="flMsg" role="alert"></p>`:""}
     ${L.length>1?`<details class="hist"><summary>גרסאות קודמות (${L.length-1})</summary>${L.slice(0,-1).map((l,i)=>`<div class="linkrow"><b>גרסה ${i+1}</b>${l.panels?`<span class="tag">${esc(l.panels)} פאנלים</span>`:""}${l.file?fileLink(l.file,"קובץ"):""}</div>`).reverse().join("")}</details>`:""}`,"st3")}
-  ${step(4,"סיום עבודה",d?"דווח "+fmtD(d):"",d?"var(--ok)":"",d?`<p style="margin:0 0 8px"><b>העבודה דווחה כהושלמה והתיק חזר למשרד.</b></p>${w?'<button class="btn sm" type="button" data-fundo>ביטול הדיווח</button>':""}`
+  ${step(4,"סיום עבודה",d?"דווח "+fmtD(d):"",d?"var(--ok)":"",d?`<p style="margin:0 0 8px"><b>העבודה דווחה כהושלמה והתיק חזר למשרד.</b><br>אפשר לעדכן ולהשלים כאן עד ${until(d)}. אחר כך התיק יירד מהרשימה שלך.</p>${w?'<button class="btn sm" type="button" data-fundo>ביטול הדיווח</button>':""}`
      :w?`<button class="btn ok fwide" type="button" data-fdone>דיווח סיום עבודה</button><div id="fDoneBox" role="status"></div>`:'<p class="hint">עוד לא דווח סיום.</p>',"st4")}`;
 }
 let fLayFile=null,fLay={};
@@ -928,6 +940,7 @@ function priState(r){ // what the office sees about the Priority update of a ret
   if(asked&&!r.soNumber)return{k:"none",t:"לקוח טרם הוקם בפריוריטי",s:ran>=asked||(r.soCheckedAt||0)>=asked?`נבדק ${fmtD(Math.max(ran,r.soCheckedAt||0))}. אחרי הקמת ההזמנה ללחוץ שוב, או להזין את מספר ההזמנה בתיק`:"אין בתיק מספר הזמנה. המערכת תחפש שוב בסבב הקרוב; אפשר גם להזין את המספר בתיק"};
   if(asked>=doneAt(r)&&asked){
     if(!left)return{k:"ok",t:"עודכן בפריוריטי",s:"כל הקבצים נמצאים בנספחי ההזמנה "+r.soNumber};
+    if(ran>=asked&&!r.priorityError)return{k:"new",t:"עדכון מהשטח בתיק שחזר",s:`${left} קבצים חדשים עוד לא בפריוריטי`};
     if(ran>=asked&&r.priorityError)return{k:"err",t:"העדכון בפריוריטי לא הושלם",s:r.priorityError};
     return{k:"wait",t:"ממתין להעלאה לפריוריטי",s:`${left} קבצים יעלו להזמנה ${r.soNumber} בסבב הקרוב (8:39, 13:39, 19:39 בימים א׳–ה׳)`};}
   return{k:"new",t:"תיק לקוח חזר",s:`${r.workDoneByName?esc2(r.workDoneByName)+" דיווח":"דווח"} סיום עבודה ${fmtD(doneAt(r))}`};
@@ -1088,6 +1101,9 @@ function showMatch(id){
 }
 const UERR={weak_password:"הסיסמה חייבת להיות באורך 8 תווים לפחות",bad_login:"שם משתמש באנגלית (אותיות, ספרות, נקודה) או כתובת מייל",already_exists:"המשתמש כבר קיים",self:"אי אפשר לחסום או להוריד הרשאה מעצמך",shared_account:"shared",not_allowed:"אין הרשאה"};
 let uList=[];
+const EYE='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const pwField=(id,l,ac)=>`<label class="f" style="margin-bottom:10px" for="${id}">${l}<span class="pwbox"><input id="${id}" type="password" dir="ltr" autocomplete="${ac}" autocapitalize="none" spellcheck="false"><button type="button" data-eye="${id}" aria-pressed="false" aria-label="הצגת הסיסמה" title="הצגת הסיסמה">${EYE}</button></span></label>`;
+document.addEventListener("click",e=>{const b=e.target.closest("[data-eye]");if(!b)return;e.preventDefault();const i=$(b.dataset.eye),show=i.type==="password";i.type=show?"text":"password";b.setAttribute("aria-pressed",show);b.setAttribute("aria-label",show?"הסתרת הסיסמה":"הצגת הסיסמה");i.focus();});
 async function showUsers(){
   if(role!=="manager")return;
   mini(`<div class="shead"><h2>ניהול משתמשים</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p>טוען…</p>`,"var(--g2)");
@@ -1132,9 +1148,34 @@ async function userAct(btn){
 function showAccount(){
   mini(`<div class="shead"><h2>${esc(myNm||"החשבון שלי")}</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
   <p class="hint">${esc((ROLES.find(x=>x[0]===role)||["",""])[1])}</p>
-  <label class="f">סיסמה חדשה (8 תווים ומעלה)<input id="acPw" type="password" dir="ltr" autocomplete="new-password"></label><label class="f" style="margin-top:8px">שוב, לאימות<input id="acPw2" type="password" dir="ltr" autocomplete="new-password"></label>
-  <p class="hint" id="acMsg" role="status"></p><div class="actions"><button class="btn" type="button" id="acOut">יציאה מהמערכת</button><button class="btn primary" type="button" id="acSave">החלפת סיסמה</button></div>`);
+  <div id="devBox"><p class="hint">בודק את המכשיר…</p></div>
+  <h3 style="font-size:16px;margin:18px 0 8px">החלפת סיסמה</h3>${pwField("acPw","סיסמה חדשה (8 תווים ומעלה)","new-password")}${pwField("acPw2","שוב, לאימות","new-password")}
+  <p class="hint" id="acMsg" role="status"></p><div class="actions"><span class="linkrow" style="margin:0"><button class="btn" type="button" id="acOut">יציאה מהמערכת</button></span><button class="btn primary" type="button" id="acSave">החלפת סיסמה</button></div>`);
+  renderDevice("devBox");
 }
+const iPhone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+async function renderDevice(box){
+  const [bo,ps]=await Promise.all([HZ.bio.ok(),HZ.push.current().catch(()=>null)]);if(!$(box))return;
+  const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOk=HZ.push.ok(),pOn=!!(ps&&Notification.permission==="granted"),who=officeRole()?"כשקבלן מחזיר תיק":"כשנכנסת עבודה חדשה או שיש בה שינוי";
+  const row=(t,h,k,on,can)=>`<div class="devrow"><div class="t"><b>${t}</b><span class="hint">${h}</span></div>${can?`<button class="btn sm ${on?"":"ok"}" type="button" data-dev="${k}" data-on="${on?1:""}" data-box="${box}">${on?"כיבוי":"הפעלה"}</button>`:""}</div>`;
+  $(box).innerHTML=row("התראות במכשיר הזה",pOn?"פועלות – "+who:pOk?(Notification.permission==="denied"?"חסומות בהגדרות הדפדפן. יש לאפשר התראות לאתר הזה ולנסות שוב":"הודעה קופצת "+who):iPhone&&!standalone?"באייפון צריך קודם להוסיף את האפליקציה למסך הבית: שיתוף ← הוספה למסך הבית, ולפתוח אותה משם":"הדפדפן הזה לא תומך בהתראות","push",pOn,pOk&&Notification.permission!=="denied")
+    +(pOn?`<button class="btn sm" type="button" data-devtest style="margin-top:6px">שליחת התראת ניסיון</button>`:"")
+    +row("כניסה עם טביעת אצבע או זיהוי פנים",bOn?"פועלת במכשיר הזה":bo?"במקום להקליד סיסמה בכל כניסה, במכשיר הזה בלבד":"במכשיר הזה לא מוגדר אמצעי זיהוי ביומטרי","bio",bOn,bo||bOn)+(bOn?`<button class="btn sm" type="button" id="acLock" style="margin-top:6px">נעילת האפליקציה עכשיו</button>`:"")+`<p class="hint" data-devmsg role="status"></p>`;
+}
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("[data-dev],[data-devtest]");if(!t)return;const box=t.closest("#devBox,#devOffer"),say=x=>{const m=box&&box.querySelector("[data-devmsg]");if(m)m.textContent=x;};t.disabled=true;
+  try{
+    if(t.hasAttribute("data-devtest")){const r=await HZ.push.test();say(r.sent?"נשלחה התראת ניסיון":"ההתראה לא נשלחה. לכבות ולהפעיל שוב");t.disabled=false;return;}
+    if(t.dataset.dev==="push"){if(t.dataset.on)await HZ.push.off();else if(await HZ.push.on()!=="on"){await renderDevice(t.dataset.box);return;}}
+    else if(t.dataset.on)HZ.bio.off();else await HZ.bio.on({id:me.id,name:myNm,login:me.login});
+    await renderDevice(t.dataset.box);
+  }catch(er){t.disabled=false;say(er&&er.name==="NotAllowedError"?"הפעולה בוטלה":"ההפעלה נכשלה, נסו שוב");}
+});
+// asked once on every device, right after the first sign-in
+async function offerDevice(){try{if(localStorage.getItem("hz_devAsked")===me.id)return;}catch(_){return;}
+  const [b,p]=await Promise.all([HZ.bio.ok(),HZ.push.current().catch(()=>null)]);if((!b||HZ.bio.get())&&(p||!HZ.push.ok())&&!(iPhone&&!standalone))return;if(!$("miniDlg").hidden||!$("fileDlg").hidden)return;
+  mini(`<div class="shead"><h2>הגדרת המכשיר הזה</h2><button class="btn sm" type="button" data-closemini>✕</button></div><div id="devOffer"></div><p class="hint">אפשר לשנות בכל זמן בלחיצה על השם שלך למעלה.</p><div class="actions"><span></span><button class="btn primary" type="button" data-closemini>סיום</button></div>`);
+  try{localStorage.setItem("hz_devAsked",me.id);}catch(_){}await renderDevice("devOffer");}
 async function saveMyPassword(p){
   const a=$(p+"Pw").value,b=$(p+"Pw2").value,m=$(p+"Msg");
   if(a.length<8){m.textContent=UERR.weak_password;return false;}if(a!==b){m.textContent="הסיסמאות לא זהות";return false;}
@@ -1203,6 +1244,7 @@ document.addEventListener("click",async e=>{
   const efb=t.closest("[data-ef]");if(efb){showEntryForm(openId);return;}
   if(t.closest("[data-efcopy]")){const r=rows.find(x=>x.id===openId);const b=t.closest("[data-efcopy]");try{await navigator.clipboard.writeText(efText(r));b.textContent="הועתק";}catch(_){b.textContent="ההעתקה נחסמה";}setTimeout(()=>{b.textContent="העתקת הטופס כטקסט";},1500);return;}
   if(t.id==="whoBtn"){showAccount();return;}
+  if(t.id==="acLock"){location.reload();return;}
   if(t.id==="acOut"){await HZ.signOut();location.reload();return;}
   if(t.id==="acSave"){await saveMyPassword("ac");return;}
   if(t.id==="usrBtn"){showUsers();return;}
@@ -1352,27 +1394,37 @@ async function start(){
   if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
   let ses=false;try{ses=await HZ.hasSession();}catch(_){}
   if(!ses){gate("login");return;}
+  const bx=HZ.bio.get();if(bx){if(bx.uid===await HZ.sessionUser()){gate("bio");bioEnter(true);return;}HZ.bio.off();}
   await enter();
 }
+let bioBusy=false;
+async function bioEnter(auto){if(bioBusy)return;bioBusy=true;let ok=false;
+  try{ok=await HZ.bio.check();}catch(_){}bioBusy=false;
+  if(ok)await enter();else if($("gBioMsg")&&!auto)$("gBioMsg").textContent="הזיהוי לא הצליח. אפשר לנסות שוב או להיכנס עם סיסמה.";}
 async function enter(){
   gate("check");let u=null;
   try{u=await HZ.me();}catch(e){gate(navigator.onLine===false?"offline":"err");return;}
   if(!u||!u.active){await HZ.signOut();gate(u?"blocked":"none");return;}
   if(u.must_change){me={id:u.id};myNm=u.name;gate("newpw");return;}
-  db=HZ.db;db.batch=ops=>HZ.batch(ops);assets=HZ.assets;role=u.role;acc={contractor:u.contractor};me={id:u.id};myNm=u.name;canWrite=role!=="viewer";
+  db=HZ.db;db.batch=ops=>HZ.batch(ops);assets=HZ.assets;role=u.role;acc={contractor:u.contractor};me={id:u.id,login:u.login};myNm=u.name;canWrite=role!=="viewer";
   let nm={};if(officeRole())nm=await HZ.names().catch(()=>({}));nm[me.id]=myNm;
   window.__user={profiles:async ids=>Object.fromEntries(ids.map(i=>[i,{name:nm[i]||""}]))};
-  begin();
+  begin();HZ.push.renew().catch(()=>{});setTimeout(offerDevice,1500);
 }
+if("serviceWorker"in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.open)openWhenLoaded(e.data.open);});
+let wantOpen=new URLSearchParams(location.search).get("c");if(wantOpen)history.replaceState(null,"",location.pathname);
+function openWhenLoaded(id){wantOpen=id;if(role)HZ.pull().catch(()=>{}).then(()=>{if(wantOpen&&rows.some(r=>r.id===wantOpen)){closeMini();openFile(wantOpen);}wantOpen=null;});}
 function end(){subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
 function gate(st,msg){
   document.body.classList.add("locked");
   const T={check:"טוען…",blocked:"המשתמש הזה מוקפא. לבירור אפשר לפנות לנדב.",none:"למשתמש הזה אין הרשאה לאפליקציה. לבירור אפשר לפנות לנדב.",err:"לא ניתן להתחבר לשרת כרגע.",offline:"אין חיבור לאינטרנט."};
-  const pw=(id,l,ac)=>`<label class="f" style="margin-bottom:10px">${l}<input id="${id}" type="password" dir="ltr" autocomplete="${ac}"></label>`;
+  const pw=pwField,bx=HZ.bio.get();
   $("gateBox").innerHTML=st==="login"||st==="blocked"||st==="none"?`<h2>כניסה למערכת</h2>${T[st]?`<p role="alert" style="color:var(--bad)">${T[st]}</p>`:""}<form id="gForm"><label class="f" style="margin-bottom:10px">שם משתמש או מייל<input id="gLogin" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>${pw("gPw","סיסמה","current-password")}<p class="hint" id="gMsg" role="alert" style="color:var(--bad)">${esc(msg||"")}</p><button class="btn primary" style="width:100%" id="gGo">כניסה</button></form><p class="hint" style="margin:12px 0 0">שכחתם סיסמה? נדב יכול להגדיר לכם חדשה.</p>`
+   :st==="bio"?`<h2>שלום ${esc(bx?bx.name:"")}</h2><button class="btn primary" style="width:100%;min-height:56px" type="button" id="gBio">כניסה עם טביעת אצבע או זיהוי פנים</button><p class="hint" id="gBioMsg" role="alert" style="color:var(--bad)"></p><button class="btn" style="width:100%" type="button" id="gPwd">כניסה עם סיסמה</button>`
    :st==="newpw"?`<h2>שלום ${esc(myNm)}</h2><p>זו הכניסה הראשונה. בחרו סיסמה משלכם.</p><form id="nForm">${pw("gnPw","סיסמה חדשה (8 תווים ומעלה)","new-password")}${pw("gnPw2","שוב, לאימות","new-password")}<p class="hint" id="gnMsg" role="alert"></p><button class="btn primary" style="width:100%">שמירה וכניסה</button></form>`
    :`<h2>הצבות וכניסה לפרויקט</h2><p role="status">${T[st]}</p>${st==="err"||st==="offline"?'<button class="btn primary" type="button" onclick="location.reload()">ניסיון נוסף</button>':""}`;
 }
+$("gateBox").addEventListener("click",e=>{if(e.target.id==="gBio")bioEnter(false);if(e.target.id==="gPwd")gate("login");});
 $("gateBox").addEventListener("submit",async e=>{e.preventDefault();
   if(e.target.id==="nForm"){if(await saveMyPassword("gn"))await enter();return;}
   const l=$("gLogin").value.trim(),p=$("gPw").value;if(!l||!p){$("gMsg").textContent="להזין שם משתמש וסיסמה";return;}
@@ -1385,7 +1437,7 @@ function begin(){
   stageF="all";$("loadNote").hidden=false;$("loadNote").textContent="טוען את התיקים…";
   $("roNote").hidden=canWrite!==false;renderAll();
   const all=s=>s.docs.map(x=>({id:x.id,...x.data()})),on=(q,f)=>subs.push(q.onSnapshot(f));
-  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s);rows=visibleRows(allRows);$("loadNote").hidden=true;renderAll();autoMatch();});
+  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s);rows=visibleRows(allRows);$("loadNote").hidden=true;renderAll();if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();});
   if(officeRole()){
     on(db.doc("settings/main"),s=>{settings=s.exists?{...s.data()}:{};});
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderAll();autoMatch();});
