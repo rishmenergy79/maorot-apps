@@ -6,13 +6,13 @@
     url: "https://yajugfebxmehsiegoutp.supabase.co",
     key: "sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc"
   };
-  const BUCKET = "hatzavot", POLL_MS = 10000;
+  const BUCKET = "hatzavot", IDLE = [[60e3, 10e3], [300e3, 20e3], [1800e3, 60e3], [Infinity, 300e3]];
   const sb = window.supabase.createClient(CFG.url, CFG.key, {
     auth: { storageKey: "hatzavot-auth", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
   const toEmail = l => { l = String(l || "").trim().toLowerCase(); return l.includes("@") ? l : l + "@hatzavot.invalid"; };
   const fail = e => { const m = String(e && e.message || e || ""), c = e && e.code;
-    const x = new Error(m); x.code = c === "42501" || /not_allowed/.test(m) ? "permission_denied" : c === "40001" ? "conflict" : "unavailable"; return x; };
+    const x = new Error(m); x.code = c === "42501" || /not_allowed|must_change/.test(m) ? "permission_denied" : c === "40001" ? "conflict" : "unavailable"; return x; };
 
   /* ---------- documents: a local copy, refreshed by "what changed since" ---------- */
   const docs = new Map(); let seq = 0, loaded = false, timer = null, running = null, live = false, onDenied = null;
@@ -22,8 +22,9 @@
   async function pull() {
     if (running) { await running.catch(() => {}); }
     running = (async () => {
-      const { data, error } = await sb.rpc("hz_changes", { p_since: seq });
-      if (error) { const x = fail(error); if (x.code === "permission_denied" && live && onDenied) onDenied(); throw x; }
+      const a = ahead; ahead = null;
+      const { data, error } = await (a && !seq && Date.now() - a.at < 15e3 ? a.p : sb.rpc("hz_changes", { p_since: seq }));
+      if (error) { const x = fail(error); if (x.code === "permission_denied" && live && onDenied) onDenied(/must_change/.test(x.message)); throw x; }
       const ch = new Set();
       for (const d of data.docs) { docs.set(d.path, d); ch.add(d.coll); }
       for (const p of data.gone) { if (docs.delete(p)) ch.add(p.slice(0, p.lastIndexOf("/"))); }
@@ -33,13 +34,22 @@
     })();
     try { await running; } finally { running = null; }
   }
-  function loop() { clearTimeout(timer); if (!live) return; timer = setTimeout(async () => { if (!document.hidden) await pull().catch(() => {}); loop(); }, POLL_MS); }
-  document.addEventListener("visibilitychange", () => { if (live && !document.hidden) pull().catch(() => {}); });
+  // asks often while someone is working, rarely when the screen is left open, never in the background
+  let used = Date.now(), asked = 0;
+  function loop() { clearTimeout(timer); if (!live || document.hidden) return; const idle = Date.now() - used;
+    timer = setTimeout(async () => { await pull().catch(() => {}); asked = Date.now(); loop(); }, IDLE.find(x => idle < x[0])[1]); }
+  const touch = () => { const t = Date.now(), away = t - used > 60e3; used = t; if (away && live && !document.hidden) { if (t - asked > 10e3) { asked = t; pull().catch(() => {}); } loop(); } };
+  for (const ev of ["pointerdown", "keydown", "scroll"]) addEventListener(ev, touch, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(timer); return; } used = Date.now(); if (live) { pull().catch(() => {}); loop(); } });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.pull && live) pull().catch(() => {}); });
+  // the first load starts together with the question "who am I"
+  let ahead = null;
+  function prefetch() { ahead = { at: Date.now(), p: Promise.resolve(sb.rpc("hz_changes", { p_since: 0 })).catch(e => ({ error: e })) }; }
   async function write(ops) {
     const { data, error } = await sb.rpc("hz_write", { p_ops: ops });
     if (error) throw fail(error);
     pull().catch(() => {});
-    if (ops.some(o => /^clients\/[^/]+$/.test(o.path))) users("push_flush").catch(() => {});
+    if (data && data[0] && data[0].push) users("push_flush").catch(() => {});
     return data;
   }
   const rid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join("");
@@ -114,6 +124,8 @@
   }
   /* ---------- push on this device ---------- */
   const u8 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  // "notifications on" is remembered on the device, so signing out and in again does not ask anew
+  const PK = "hatzavot-push", keepPush = v => { try { localStorage.setItem(PK, v); } catch (_) {} }, wantPush = () => { try { return localStorage.getItem(PK) === "1"; } catch (_) { return false; } };
   const push = {
     ok: () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
     async current() { if (!this.ok()) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; },
@@ -124,11 +136,12 @@
       if (s && btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey || []))) !== btoa(String.fromCharCode(...u8(key)))) { await s.unsubscribe(); s = null; }
       s = s || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
       const { error } = await sb.rpc("hz_push_save", { p: s.toJSON() }); if (error) throw fail(error);
-      return "on";
+      keepPush("1"); return "on";
     },
-    async off() { const s = await this.current(); if (s) { await sb.rpc("hz_push_drop", { p_endpoint: s.endpoint }); await s.unsubscribe(); } },
+    async off(signOut) { if (!signOut) keepPush("0"); const s = await this.current(); if (s) { await sb.rpc("hz_push_drop", { p_endpoint: s.endpoint }); await s.unsubscribe(); } },
     // the phone may have been used by someone else before: make sure the device is registered to whoever is signed in
-    async renew() { const s = await this.current(); if (s && Notification.permission === "granted") await sb.rpc("hz_push_save", { p: s.toJSON() }); },
+    async renew() { if (!this.ok() || Notification.permission !== "granted") return; const s = await this.current();
+      if (s) { keepPush("1"); await sb.rpc("hz_push_save", { p: s.toJSON() }); } else if (wantPush()) await this.on(); },
     test: () => users("push_test")
   };
   /* ---------- fingerprint / face: locks the signed-in session on this device ---------- */
@@ -151,15 +164,15 @@
   };
   window.HZ = {
     push, bio,
-    db, assets, url, users, putFile, pull, batch: write,
+    db, assets, url, users, putFile, pull, prefetch, batch: write,
     async signIn(login, password) { const { error } = await sb.auth.signInWithPassword({ email: toEmail(login), password }); return error; },
-    async signOut() { this.stop(); bio.off(); try { await push.off(); } catch (_) {} try { await sb.auth.signOut({ scope: "local" }); } catch (_) {} },
+    async signOut() { this.stop(); try { await push.off(true); } catch (_) {} try { await sb.auth.signOut({ scope: "local" }); } catch (_) {} },
     async hasSession() { const { data } = await sb.auth.getSession(); return !!(data && data.session); },
     async sessionUser() { const { data } = await sb.auth.getSession(); return data && data.session && data.session.user && data.session.user.id || null; },
     async me() { const { data, error } = await sb.rpc("hz_me"); if (error) throw fail(error); return data; },
     async names() { const { data } = await sb.rpc("hz_names"); return data || {}; },
     async setPassword(p) { const { error } = await sb.auth.updateUser({ password: p }); if (!error) await sb.rpc("hz_password_changed"); return error; },
     async start(denied) { onDenied = denied; live = true; loop(); await pull(); },
-    stop() { live = false; clearTimeout(timer); docs.clear(); subs.clear(); urls.clear(); seq = 0; loaded = false; }
+    stop() { live = false; clearTimeout(timer); docs.clear(); subs.clear(); urls.clear(); seq = 0; loaded = false; ahead = null; }
   };
 })();
