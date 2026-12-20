@@ -78,7 +78,8 @@ const EQUIPMENT_TYPES = {
     pillar_halav: { label: "פילר חלב", short: "פ", color: "#C2185B" },
 };
 /* ---------- סוג התיאום ----------
-   שני הסוגים זהים לחלוטין במסכים, בשלבים ובדוח — ההבדל היחיד הוא בכיתובים.
+   סולארי והגדלת חיבור מופרדים: לכל סוג רשימה, מפת סיורים, שלבים ודוח משלו.
+   בהגדלה נדרשים רק צילום מספר מונה צריכה, צילום מרחבי ותצ"א.
    בתיאום הגדלת חיבור אין מונה ייצור, ולכן אותו סימון נקרא "מונה צריכה". */
 const COORD_MODES = {
     solar: { key: "solar", title: "תיאום טכני סולארי", short: "סולארי", icon: "☀️" },
@@ -86,6 +87,50 @@ const COORD_MODES = {
 };
 const DEFAULT_MODE = "solar";
 const modeOf = (m) => (COORD_MODES[m] ? m : DEFAULT_MODE);
+const otherMode = (m) => (modeOf(m) === "upgrade" ? "solar" : "upgrade");
+const filled = (v) => String(v == null ? "" : v).trim() !== "";
+/* לאילו סוגים שייך התיאום. תיאום חדש שומר kinds במפורש.
+   תיאום ישן בלי kinds: לפי mode, ותיאום סולארי שמולאה בו לשונית ההגדלה שייך לשניהם. */
+function kindsFrom(kinds, mode, hasUpgrade) {
+    const ks = (Array.isArray(kinds) ? kinds : []).filter((k) => COORD_MODES[k]);
+    if (ks.length)
+        return ks;
+    if (modeOf(mode) === "upgrade")
+        return ["upgrade"];
+    return hasUpgrade ? ["solar", "upgrade"] : ["solar"];
+}
+const upgradeHasContent = (u) => !!u && ([u.meterNo, u.existingSize, u.requiredSize, u.notes].some(filled) || !!u.photo || !!u.meterPhoto);
+const kindsOf = (d) => kindsFrom((d || {}).kinds, (d || {}).mode, upgradeHasContent((d || {}).upgrade));
+// שדות קלים לרשימה ולמפה (בלי תמונות), כולל מה שדרוש לקביעת הסוג
+const LIGHT_SELECT = "id, created_at, status, customer:data->customer, kinds:data->kinds, mode:data->>mode, uMeter:data->upgrade->>meterNo, uEx:data->upgrade->>existingSize, uReq:data->upgrade->>requiredSize, uNotes:data->upgrade->>notes";
+let legacyPhotoIds = null;
+async function fetchLightRows(draftOnly) {
+    let q = sb.from("coordinations").select(LIGHT_SELECT);
+    if (draftOnly)
+        q = q.eq("status", "draft");
+    // תיאומים ישנים שיש בהם תמונת הגדלה. נבדק פעם אחת בכל פתיחה, כי תיאום חדש כבר שומר kinds.
+    if (!legacyPhotoIds)
+        legacyPhotoIds = sb.from("coordinations").select("id").is("data->kinds", null)
+            .or("data->upgrade->>photo.like.data*,data->upgrade->>meterPhoto.like.data*")
+            .then(({ data, error }) => { if (error)
+            throw error; return new Set((data || []).map((x) => x.id)); });
+    let main, photoIds;
+    try {
+        [main, photoIds] = await Promise.all([q.order("created_at", { ascending: false }), legacyPhotoIds]);
+    }
+    catch (e) {
+        legacyPhotoIds = null;
+        throw e;
+    }
+    if (main.error)
+        throw main.error;
+    return (main.data || []).map((r) => ({ ...r, kindList: kindsFrom(r.kinds, r.mode, [r.uMeter, r.uEx, r.uReq, r.uNotes].some(filled) || photoIds.has(r.id)) }));
+}
+// ציוד סולארי לא נכנס לדוח הגדלה של תיאום ששייך לשני הסוגים
+const reportItems = (d, kind) => (kind === "upgrade" && modeOf(d.mode) !== "upgrade" ? [] : d.items || []);
+const KIND_KEY = "taom_kind"; // הסוג שנבחר בראש המסך
+// סימונים להצבה על התצ"א בתיאום הגדלה
+const UPGRADE_AERIAL_TYPES = ["production", "pillar_halav"];
 // החלפות כיתוב לפי סוג התיאום — המפתחות נשארים זהים, רק התווית משתנה
 const MODE_LABELS = {
     upgrade: {
@@ -368,9 +413,11 @@ function WazeLink({ customer, onLocate }) {
                     ? "הניווט לפי הכתובת שהוקלדה. בשטח כדאי ללחוץ ‘קבע מיקום מדויק’ — כך הניווט והמפה יהיו מדויקים."
                     : "הזינו כתובת, או לחצו ‘קבע מיקום מדויק’ כשאתם באתר.")));
 }
-function CustomerStep({ customer, setCustomer, meta, setMeta }) {
+function CustomerStep({ customer, setCustomer, meta, setMeta, kindCard }) {
+    const isUp = useCoordMode() === "upgrade";
     const set = (k) => (v) => setCustomer({ ...customer, [k]: v });
     return (React.createElement("div", null,
+        kindCard,
         React.createElement(SectionTitle, null, "\u05E4\u05E8\u05D8\u05D9 \u05D4\u05DC\u05E7\u05D5\u05D7 \u05D5\u05D4\u05D0\u05EA\u05E8"),
         React.createElement("p", { style: { fontSize: 13.5, color: "#5B6B7A", margin: "0 0 12px" } }, "\u05DE\u05DC\u05D0\u05D5 \u05D0\u05EA \u05E4\u05E8\u05D8\u05D9 \u05D4\u05DC\u05E7\u05D5\u05D7 \u05D5\u05D4\u05E4\u05E8\u05D5\u05D9\u05E7\u05D8. \u05D4\u05E9\u05D3\u05D5\u05EA \u05D9\u05D5\u05E4\u05D9\u05E2\u05D5 \u05D1\u05DB\u05D5\u05EA\u05E8\u05EA \u05D4\u05D3\u05D5\u05D7."),
         React.createElement("div", { style: { background: COLORS.card, border: `1px solid ${COLORS.line}`, borderRadius: 14, padding: 14 } },
@@ -381,7 +428,7 @@ function CustomerStep({ customer, setCustomer, meta, setMeta }) {
                 React.createElement(Field, { label: "\u05D0\u05D9\u05E9 \u05E7\u05E9\u05E8", value: customer.contact, onChange: set("contact"), placeholder: "\u05E9\u05DD \u05DE\u05DC\u05D0" }),
                 React.createElement(Field, { label: "\u05D8\u05DC\u05E4\u05D5\u05DF", value: customer.phone, onChange: set("phone"), placeholder: "050-0000000", dir: "ltr" })),
             React.createElement(Field, { label: "\u05DE\u05E1\u05E4\u05E8 \u05D4\u05D6\u05DE\u05E0\u05D4 / \u05E4\u05E8\u05D5\u05D9\u05E7\u05D8", value: customer.ordname, onChange: set("ordname"), placeholder: "\u05DC\u05D3\u05D5\u05D2\u05DE\u05D4: SO26-0187", dir: "ltr" }),
-            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 } },
+            !isUp && React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 } },
                 React.createElement(Field, { label: "\u05D4\u05E1\u05E4\u05E7 \u05DE\u05E2\u05E8\u05DB\u05EA (kWp)", value: customer.systemKwp, onChange: set("systemKwp"), placeholder: "750", type: "number", dir: "ltr" }),
                 React.createElement(Field, { label: "\u05D0\u05D2\u05D9\u05E8\u05D4 (kWh)", value: customer.storageKwh, onChange: set("storageKwh"), placeholder: "0 \u05D0\u05DD \u05D0\u05D9\u05DF", type: "number", dir: "ltr" }))),
         React.createElement(SectionTitle, null, "\u05E4\u05E8\u05D8\u05D9 \u05D4\u05EA\u05D9\u05D0\u05D5\u05DD"),
@@ -389,7 +436,7 @@ function CustomerStep({ customer, setCustomer, meta, setMeta }) {
             React.createElement(Field, { label: "\u05E9\u05DD \u05D4\u05DE\u05EA\u05D0\u05DD \u05D4\u05D8\u05DB\u05E0\u05D9", value: meta.coordinator, onChange: (v) => setMeta({ ...meta, coordinator: v }), placeholder: "\u05E9\u05DD \u05DE\u05DC\u05D0" }),
             React.createElement(Field, { label: "\u05E9\u05DD \u05DE\u05EA\u05DB\u05E0\u05DF", value: customer.plannerName, onChange: set("plannerName"), placeholder: "\u05E9\u05DD \u05DE\u05DC\u05D0" }),
             React.createElement(Field, { label: "\u05D4\u05E2\u05E8\u05D5\u05EA \u05DB\u05DC\u05DC\u05D9\u05D5\u05EA", value: meta.generalNotes, onChange: (v) => setMeta({ ...meta, generalNotes: v }), placeholder: "\u05D2\u05D9\u05E9\u05D4 \u05DC\u05D0\u05EA\u05E8, \u05D1\u05D8\u05D9\u05D7\u05D5\u05EA, \u05DC\u05D5\u05F4\u05D6\u2026" })),
-        customer.name && (React.createElement("div", { style: { marginTop: 12, fontSize: 13, color: COLORS.green, display: "flex", alignItems: "center", gap: 6 } }, "\u2713 \u05DE\u05D5\u05DB\u05DF \u2014 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05DC\u05E9\u05DC\u05D1 \u05D4\u05E6\u05D9\u05D5\u05D3."))));
+        customer.name && (React.createElement("div", { style: { marginTop: 12, fontSize: 13, color: COLORS.green, display: "flex", alignItems: "center", gap: 6 } }, isUp ? "✓ מוכן — אפשר לעבור לשלב הצילומים." : "✓ מוכן — אפשר לעבור לשלב הציוד."))));
 }
 /* ---------- מדבקות מוכנות מראש ---------- */
 const STICKERS = [
@@ -891,8 +938,8 @@ function ConnectionUpgradeStep({ upgrade, setUpgrade }) {
     const set = (k) => (v) => setUpgrade({ ...u, [k]: v });
     // שני אזורי תמונה בעלי אותן יכולות עריכה בדיוק
     const PHOTOS = [
-        { key: "photo", stickersKey: "stickers", title: "מיקום מרחבי — הגדלת חיבור", label: "מיקום מרחבי הגדלת חיבור" },
-        { key: "meterPhoto", stickersKey: "meterStickers", title: "צילום מונה בשטח", label: "צילום מונה בשטח" },
+        { key: "meterPhoto", stickersKey: "meterStickers", title: "1. צילום מספר מונה צריכה", label: "צילום מספר מונה צריכה" },
+        { key: "photo", stickersKey: "stickers", title: "2. צילום מרחבי", label: "צילום מרחבי הגדלת חיבור" },
     ];
     const photoBlock = (p) => (React.createElement("div", { key: p.key },
         React.createElement(SectionTitle, null, p.title),
@@ -913,16 +960,19 @@ function ConnectionUpgradeStep({ upgrade, setUpgrade }) {
                 setUpgrade({ ...u, [p.key]: img });
                 setEditing(p.key); // עוברים ישר למצב עריכה גדול אחרי ההעלאה
             }, stickers: u[p.stickersKey] || [], onStickers: (s) => setUpgrade({ ...u, [p.stickersKey]: s }), label: p.label, allowPaste: true })))));
+    const hasExtra = [u.existingSize, u.requiredSize, u.notes].some(filled);
     return (React.createElement("div", null,
-        React.createElement(SectionTitle, null, "\u05D4\u05D2\u05D3\u05DC\u05EA \u05D7\u05D9\u05D1\u05D5\u05E8"),
-        React.createElement("p", { style: { fontSize: 13.5, color: "#5B6B7A", margin: "0 0 12px" } }, "\u05E4\u05E8\u05D8\u05D9 \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D4\u05E7\u05D9\u05D9\u05DD \u05D5\u05D4\u05E0\u05D3\u05E8\u05E9. \u05D4\u05E9\u05D3\u05D5\u05EA \u05D9\u05D5\u05E4\u05D9\u05E2\u05D5 \u05D1\u05D3\u05D5\u05D7."),
-        React.createElement("div", { style: { background: COLORS.card, border: `1px solid ${COLORS.line}`, borderRadius: 14, padding: 14 } },
-            React.createElement(Field, { label: "\u05DE\u05E1\u05E4\u05E8 \u05DE\u05D5\u05E0\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4", value: u.meterNo, onChange: set("meterNo"), placeholder: "\u05DE\u05E1\u05E4\u05E8 \u05D4\u05DE\u05D5\u05E0\u05D4 \u05DB\u05E4\u05D9 \u05E9\u05DE\u05D5\u05E4\u05D9\u05E2 \u05E2\u05DC \u05D4\u05DE\u05D5\u05E0\u05D4", dir: "ltr" }),
-            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 } },
-                React.createElement(Field, { label: "\u05D2\u05D5\u05D3\u05DC \u05D7\u05D9\u05D1\u05D5\u05E8 \u05E7\u05D9\u05D9\u05DD", value: u.existingSize, onChange: set("existingSize"), placeholder: '\u05DC\u05D3\u05D5\u05D2\u05DE\u05D4: 3x40A', dir: "ltr" }),
-                React.createElement(Field, { label: "\u05D2\u05D5\u05D3\u05DC \u05D7\u05D9\u05D1\u05D5\u05E8 \u05E0\u05D3\u05E8\u05E9", value: u.requiredSize, onChange: set("requiredSize"), placeholder: '\u05DC\u05D3\u05D5\u05D2\u05DE\u05D4: 3x80A', dir: "ltr" })),
-            React.createElement(Field, { label: "\u05D4\u05E2\u05E8\u05D5\u05EA", value: u.notes, onChange: set("notes"), placeholder: "\u05EA\u05E9\u05EA\u05D9\u05D5\u05EA, \u05DE\u05E8\u05D7\u05E7\u05D9\u05DD, \u05D0\u05D9\u05DC\u05D5\u05E6\u05D9\u05DD \u05D1\u05E9\u05D8\u05D7\u2026" })),
-        PHOTOS.map(photoBlock),
+        React.createElement("p", { style: { fontSize: 13.5, color: "#5B6B7A", margin: "14px 0 0" } }, "בהגדלה נדרשים רק: צילום מספר המונה, צילום מרחבי ותצ\"א (בשלב הבא)."),
+        photoBlock(PHOTOS[0]),
+        React.createElement("div", { style: { marginTop: 10 } },
+            React.createElement(Field, { label: "מספר מונה צריכה (לא חובה, אם רוצים גם להקליד)", value: u.meterNo, onChange: set("meterNo"), placeholder: "מספר המונה כפי שמופיע על המונה", dir: "ltr" })),
+        photoBlock(PHOTOS[1]),
+        React.createElement("details", { open: hasExtra || undefined, style: { marginTop: 16, background: COLORS.card, border: `1px solid ${COLORS.line}`, borderRadius: 14, padding: "11px 14px" } },
+            React.createElement("summary", { style: { cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: COLORS.slate } }, "פרטים נוספים (לא חובה)"),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 } },
+                React.createElement(Field, { label: "גודל חיבור קיים", value: u.existingSize, onChange: set("existingSize"), placeholder: "לדוגמה: 3x40A", dir: "ltr" }),
+                React.createElement(Field, { label: "גודל חיבור נדרש", value: u.requiredSize, onChange: set("requiredSize"), placeholder: "לדוגמה: 3x80A", dir: "ltr" })),
+            React.createElement(Field, { label: "הערות", value: u.notes, onChange: set("notes"), placeholder: "תשתיות, מרחקים, אילוצים בשטח…" })),
         editing && ReactDOM.createPortal((() => {
             const p = PHOTOS.find((x) => x.key === editing);
             if (!p)
@@ -1046,6 +1096,7 @@ function EquipmentStep({ items, setItems }) {
 /* ---------- שלב 3: תצ"א וסימון מיקומים ---------- */
 function AerialStep({ aerial, setAerial, markers, setMarkers, lines, setLines, regions, setRegions, address }) {
     const EQ = useEquipmentTypes();
+    const coordMode = useCoordMode();
     const [placing, setPlacing] = useState(null); // סוג ציוד שממתין להצבה
     const [selectedMarker, setSelectedMarker] = useState(null);
     const [selectedLine, setSelectedLine] = useState(null);
@@ -1278,7 +1329,7 @@ function AerialStep({ aerial, setAerial, markers, setMarkers, lines, setLines, r
         address && (React.createElement("div", { style: { fontSize: 12, color: "#8A97A4", marginBottom: 12, textAlign: "center" } }, "\u05D1-GovMap: \u05D0\u05DD \u05D4\u05DB\u05EA\u05D5\u05D1\u05EA \u05DC\u05D0 \u05E0\u05D8\u05E2\u05E0\u05D4 \u05DE\u05E2\u05E6\u05DE\u05D4, \u05D4\u05D3\u05D1\u05D9\u05E7\u05D5 \u05D0\u05D5\u05EA\u05D4 \u05D1\u05E9\u05D5\u05E8\u05EA \u05D4\u05D7\u05D9\u05E4\u05D5\u05E9 \u05DC\u05DE\u05E2\u05DC\u05D4.")),
         !aerial ? (React.createElement(PhotoInput, { photo: null, onPhoto: setAerial, label: "\u05EA\u05E6\u05F4\u05D0", cameraCapture: false, allowPaste: true })) : (React.createElement(React.Fragment, null,
             React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 } },
-                Object.entries(EQ).filter(([, t]) => !t.docOnly).map(([key, t]) => (React.createElement("button", { key: key, onClick: () => setPlacing(placing === key ? null : key), style: {
+                Object.entries(EQ).filter(([key, t]) => !t.docOnly && (coordMode !== "upgrade" || UPGRADE_AERIAL_TYPES.includes(key))).map(([key, t]) => (React.createElement("button", { key: key, onClick: () => setPlacing(placing === key ? null : key), style: {
                         border: `1.5px solid ${t.color}`,
                         background: placing === key ? t.color : "#fff",
                         color: placing === key ? "#fff" : t.color,
@@ -1697,7 +1748,7 @@ async function pdfBlobFromReportElement(el) {
     return pdf.output("blob");
 }
 /* ---------- הפקת PDF מנתוני תיאום שמורים, בלי לפתוח אותו (הפצה מחדש מההיסטוריה) ---------- */
-async function buildPdfFromData(data) {
+async function buildPdfFromData(data, kind) {
     const d = data || {};
     if (!((d.customer || {}).name)) {
         alert("לתיאום הזה אין שם לקוח, ולכן לא ניתן להפיק ממנו דוח.");
@@ -1717,12 +1768,12 @@ async function buildPdfFromData(data) {
     document.body.appendChild(host);
     const root = ReactDOM.createRoot(host);
     try {
-        root.render(React.createElement(ModeContext.Provider, { value: modeOf(d.mode) }, React.createElement(ReportStep, {
+        root.render(React.createElement(ModeContext.Provider, { value: modeOf(kind || d.mode) }, React.createElement(ReportStep, {
             customer: { ...EMPTY_CUSTOMER, ...(d.customer || {}) },
             setCustomer: () => { },
             meta: d.meta || { coordinator: "", generalNotes: "" },
             upgrade: d.upgrade || {},
-            items: d.items || [],
+            items: reportItems(d, modeOf(kind || d.mode)),
             aerial: d.aerial || null,
             markers: d.markers || [],
             lines: d.lines || [],
@@ -1865,15 +1916,17 @@ function ReportStep({ customer, setCustomer, meta, upgrade, items, aerial, marke
                         ["כתובת האתר", customer.address || "—"],
                         ["איש קשר", [customer.contact, customer.phone].filter(Boolean).join(" · ") || "—"],
                         ["מספר הזמנה", customer.ordname || "—"],
-                        ["הספק מערכת", customer.systemKwp ? `${customer.systemKwp} kWp` : "—"],
-                        ["אגירה", Number(customer.storageKwh) > 0 ? `${customer.storageKwh} kWh` : "ללא"],
+                        mode !== "upgrade" && ["הספק מערכת", customer.systemKwp ? `${customer.systemKwp} kWp` : "—"],
+                        mode !== "upgrade" && ["אגירה", Number(customer.storageKwh) > 0 ? `${customer.storageKwh} kWh` : "ללא"],
                         ["מתאם טכני", meta.coordinator || "—"],
                         ["שם מתכנן", customer.plannerName || "—"],
                         ["הערות כלליות", meta.generalNotes || "—"],
-                    ].map(([k, v]) => (React.createElement("tr", { key: k },
+                    ].filter(Boolean).map(([k, v]) => (React.createElement("tr", { key: k },
                         React.createElement("td", { style: { padding: "6px 8px", color: "#7C8A97", width: 120, verticalAlign: "top", borderBottom: `1px solid ${COLORS.paper}` } }, k),
                         React.createElement("td", { style: { padding: "6px 8px", color: COLORS.ink, borderBottom: `1px solid ${COLORS.paper}` } }, v))))))),
             (() => {
+                if (mode !== "upgrade")
+                    return null; // ההגדלה מופיעה רק בדוח ההגדלה
                 const u = upgrade || {};
                 const hasFields = [u.meterNo, u.existingSize, u.requiredSize, u.notes].some((v) => String(v !== null && v !== void 0 ? v : "").trim() !== "");
                 if (!hasFields && !u.photo && !u.meterPhoto)
@@ -1883,10 +1936,10 @@ function ReportStep({ customer, setCustomer, meta, upgrade, items, aerial, marke
                     React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: 13, marginBottom: u.photo ? 10 : 0 } },
                         React.createElement("tbody", null, [
                             ["מספר מונה צריכה", u.meterNo || "—"],
-                            ["גודל חיבור קיים", u.existingSize || "—"],
-                            ["גודל חיבור נדרש", u.requiredSize || "—"],
-                            ["הערות", u.notes || "—"],
-                        ].map(([k, v]) => (React.createElement("tr", { key: k },
+                            filled(u.existingSize) && ["גודל חיבור קיים", u.existingSize || "—"],
+                            filled(u.requiredSize) && ["גודל חיבור נדרש", u.requiredSize || "—"],
+                            filled(u.notes) && ["הערות", u.notes || "—"],
+                        ].filter(Boolean).map(([k, v]) => (React.createElement("tr", { key: k },
                             React.createElement("td", { style: { padding: "6px 8px", color: "#7C8A97", width: 120, verticalAlign: "top", borderBottom: `1px solid ${COLORS.paper}` } }, k),
                             React.createElement("td", { style: { padding: "6px 8px", color: COLORS.ink, borderBottom: `1px solid ${COLORS.paper}` } }, v)))))),
                     u.photo && (React.createElement("div", { style: { width: "100%", maxWidth: 480, margin: "0 auto 12px" } },
@@ -1941,8 +1994,8 @@ function ReportStep({ customer, setCustomer, meta, upgrade, items, aerial, marke
                     (lines || []).length > 0 && (React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 } },
                         React.createElement("span", { style: { width: 14, height: 4, borderRadius: 2, background: FEED_LINE_COLOR, display: "inline-block" } }),
                         "\u05EA\u05D5\u05D5\u05D0\u05D9 \u05D4\u05D6\u05E0\u05D4"))))),
-            React.createElement("h3", { style: { fontSize: 15, margin: "0 0 10px", color: BRAND_BLUE } }, "\u05E4\u05D9\u05E8\u05D5\u05D8 \u05E6\u05D9\u05D5\u05D3 \u05D5\u05DE\u05D9\u05E7\u05D5\u05DE\u05D9\u05DD"),
-            items.length === 0 && React.createElement("p", { style: { fontSize: 13, color: "#7C8A97" } }, "\u05DC\u05D0 \u05D4\u05D5\u05D6\u05DF \u05E6\u05D9\u05D5\u05D3."),
+            (mode !== "upgrade" || items.length > 0) && React.createElement("h3", { style: { fontSize: 15, margin: "0 0 10px", color: BRAND_BLUE } }, "\u05E4\u05D9\u05E8\u05D5\u05D8 \u05E6\u05D9\u05D5\u05D3 \u05D5\u05DE\u05D9\u05E7\u05D5\u05DE\u05D9\u05DD"),
+            items.length === 0 && mode !== "upgrade" && React.createElement("p", { style: { fontSize: 13, color: "#7C8A97" } }, "\u05DC\u05D0 \u05D4\u05D5\u05D6\u05DF \u05E6\u05D9\u05D5\u05D3."),
             React.createElement("div", { style: { display: "block" } }, items.map((it) => {
                 const t = EQ[it.type];
                 const num = items.filter((x) => x.type === it.type).indexOf(it) + 1;
@@ -2227,12 +2280,12 @@ function orderTour(sites, me, mode) {
     }
     return orderByProximity(sites, me);
 }
-const TOUR_MODE_KEY = "taom_tour_mode";
-const TOUR_STEP_KEY = "taom_tour_step";
-const TOUR_PICK_KEY = "taom_tour_picked";
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { } };
-function TourMapScreen({ userId, onEdit, onBack }) {
+function TourMapScreen({ userId, kind, onEdit, onBack }) {
+    // לכל סוג נשמרות בנפרד בחירת הנקודות, הכיוון והתקדמות הסיור
+    const sfx = kind === "upgrade" ? "_upgrade" : "";
+    const TOUR_MODE_KEY = "taom_tour_mode" + sfx, TOUR_STEP_KEY = "taom_tour_step" + sfx, TOUR_PICK_KEY = "taom_tour_picked" + sfx;
     const [mode, setModeRaw] = useState(() => lsGet(TOUR_MODE_KEY, "me"));
     const [step, setStepRaw] = useState(() => Number(lsGet(TOUR_STEP_KEY, "0")) || 0);
     const setMode = (m) => { setModeRaw(m); lsSet(TOUR_MODE_KEY, m); setStepRaw(0); lsSet(TOUR_STEP_KEY, 0); };
@@ -2262,15 +2315,9 @@ function TourMapScreen({ userId, onEdit, onBack }) {
         let dead = false;
         (async () => {
             try {
-                const { data, error } = await sb
-                    .from("coordinations")
-                    .select("id, created_at, status, customer:data->customer")
-                    .eq("status", "draft")
-                    .order("created_at", { ascending: false });
-                if (error)
-                    throw error;
+                const data = await fetchLightRows(true);
                 if (!dead)
-                    setRows(data || []);
+                    setRows(data.filter((r) => r.kindList.includes(kind)));
             }
             catch (e) {
                 console.error(e);
@@ -2486,7 +2533,7 @@ function TourMapScreen({ userId, onEdit, onBack }) {
     };
     return (React.createElement("div", null,
         React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" } },
-            React.createElement(SectionTitle, null, "\u05DE\u05E4\u05EA \u05E1\u05D9\u05D5\u05E8\u05D9\u05DD"),
+            React.createElement(SectionTitle, null, "מפת סיורים — " + COORD_MODES[kind].short),
             React.createElement("button", { onClick: onBack, style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "7px 13px", fontSize: 13, fontFamily: "inherit" } }, "\u2190 \u05D7\u05D6\u05E8\u05D4 \u05DC\u05D4\u05D9\u05E1\u05D8\u05D5\u05E8\u05D9\u05D4")),
         React.createElement("p", { style: { fontSize: 12.5, color: "#7C8A97", margin: "0 0 10px", lineHeight: 1.6 } }, "\u05D4\u05EA\u05D9\u05D0\u05D5\u05DE\u05D9\u05DD \u05E9\u05D1\u05DE\u05E6\u05D1 \u05E2\u05E8\u05D9\u05DB\u05D4, \u05DC\u05E4\u05D9 \u05E1\u05D3\u05E8 \u05D1\u05D9\u05E7\u05D5\u05E8 \u05D9\u05E2\u05D9\u05DC \u05DE\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA."),
         error && React.createElement("p", { style: { color: COLORS.red, fontSize: 13 } }, error),
@@ -2531,7 +2578,7 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                 "\u05E8\u05DB\u05D9\u05D1 \u05D4\u05DE\u05E4\u05D4 \u05DC\u05D0 \u05E0\u05D8\u05E2\u05DF \u2014 \u05E6\u05E8\u05D9\u05DA \u05D7\u05D9\u05D1\u05D5\u05E8 \u05D0\u05D9\u05E0\u05D8\u05E8\u05E0\u05D8 \u05D1\u05E4\u05EA\u05D9\u05D7\u05D4 \u05D4\u05E8\u05D0\u05E9\u05D5\u05E0\u05D4.",
                 React.createElement("br", null),
                 "\u05D4\u05E8\u05E9\u05D9\u05DE\u05D4 \u05DC\u05DE\u05D8\u05D4 \u05DE\u05E1\u05D5\u05D3\u05E8\u05EA \u05DC\u05E4\u05D9 \u05E1\u05D3\u05E8 \u05D4\u05D1\u05D9\u05E7\u05D5\u05E8, \u05D5\u05D4\u05E0\u05D9\u05D5\u05D5\u05D8 \u05D1-Waze \u05E2\u05D5\u05D1\u05D3 \u05DB\u05E8\u05D2\u05D9\u05DC.")) : (React.createElement("div", { ref: mapEl, style: { width: "100%", height: 340, borderRadius: 12, border: `1px solid ${COLORS.line}`, overflow: "hidden", marginBottom: 10, zIndex: 0 } })),
-            route.length === 0 && withoutPoint.length === 0 && (React.createElement("p", { style: { fontSize: 13.5, color: "#5B6B7A" } }, "\u05D0\u05D9\u05DF \u05DB\u05E8\u05D2\u05E2 \u05EA\u05D9\u05D0\u05D5\u05DE\u05D9\u05DD \u05D1\u05DE\u05E6\u05D1 \u05E2\u05E8\u05D9\u05DB\u05D4.")),
+            route.length === 0 && withoutPoint.length === 0 && (React.createElement("p", { style: { fontSize: 13.5, color: "#5B6B7A" } }, `אין כרגע תיאומי ${COORD_MODES[kind].short} במצב עריכה.`)),
             picking && (React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, pickList.map((s) => {
                 const on = pickedSet.has(s.id);
                 return (React.createElement("label", { key: s.id, style: { ...card, cursor: "pointer", borderColor: on ? MAP_PIN_BLUE : COLORS.line, background: on ? "#EEF5FF" : "#fff" } },
@@ -2573,8 +2620,15 @@ function TourMapScreen({ userId, onEdit, onBack }) {
                     React.createElement("button", { onClick: () => setPinning(r), style: { flex: "0 0 auto", background: pinning && pinning.id === r.id ? COLORS.amber : "#fff", border: `1px solid ${pinning && pinning.id === r.id ? COLORS.amber : COLORS.line}`, borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 700, fontFamily: "inherit" } }, "\uD83D\uDCCD \u05E0\u05E2\u05E5 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4"),
                     React.createElement("button", { onClick: () => onEdit(r.id), style: { flex: "0 0 auto", background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8, padding: "6px 10px", fontSize: 12, fontFamily: "inherit" } }, "\u05E4\u05EA\u05D7")))))))))));
 }
-function HistoryScreen({ userId, onEdit, onOpenMap }) {
-    const [rows, setRows] = useState(null); // null = טוען
+function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
+    const [allRows, setRows] = useState(null); // null = טוען
+    useEffect(() => { // מעבר סוג: בלי טעינה מחדש, ומנקים סימונים של הסוג הקודם
+        setSelected(null);
+        setCheckedIds(new Set());
+        setShareOpen(false);
+        setReadyFiles(null);
+    }, [kind]);
+    const rows = useMemo(() => allRows && allRows.filter((r) => r.kindList.includes(kind)), [allRows, kind]);
     const [error, setError] = useState("");
     const [selected, setSelected] = useState(null); // שורה נבחרת לצפייה
     const [checkedIds, setCheckedIds] = useState(new Set()); // שורות מסומנות למחיקה
@@ -2589,12 +2643,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
         (async () => {
             try {
                 // טוענים רק שדות קלים לרשימה (בלי תמונות, מפה וחתימות) — הנתונים המלאים נטענים רק בפתיחת תיאום
-                const { data, error } = await sb
-                    .from("coordinations")
-                    .select("id, created_at, status, customer:data->customer")
-                    .order("created_at", { ascending: false });
-                if (error)
-                    throw error;
+                const data = await fetchLightRows(false);
                 if (!cancelled)
                     setRows((data || []).map((r) => ({ ...r, data: { customer: r.customer || {} }, _light: true })));
             }
@@ -2616,7 +2665,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
         const { data, error } = await sb.from("coordinations").select("*").eq("id", row.id).single();
         if (error)
             throw error;
-        return data;
+        return { ...data, kindList: kindsOf(data.data) };
     };
     const openRow = async (row) => {
         setLoadingId(row.id);
@@ -2657,7 +2706,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
         setSharingId(row.id);
         try {
             const full = await fetchFull(row);
-            const blob = await buildPdfFromData(full.data || {});
+            const blob = await buildPdfFromData(full.data || {}, kind);
             if (!blob) {
                 alert("לא ניתן היה להפיק את הדוח. נסו שוב.");
                 return;
@@ -2708,7 +2757,7 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
             for (let i = 0; i < list.length; i++) {
                 setPrep({ done: i, total: list.length });
                 const full = await fetchFull(list[i]);
-                const blob = await buildPdfFromData(full.data || {});
+                const blob = await buildPdfFromData(full.data || {}, kind);
                 if (blob)
                     files.push(new File([blob], fileNameFor(list[i], full.data), { type: "application/pdf" }));
             }
@@ -2848,14 +2897,14 @@ function HistoryScreen({ userId, onEdit, onOpenMap }) {
                         fontWeight: 700,
                         fontFamily: "inherit",
                     } }, "\u270F\uFE0F \u05E2\u05E8\u05D5\u05DA \u05EA\u05D9\u05D0\u05D5\u05DD \u05D6\u05D4"))),
-            React.createElement(ModeContext.Provider, { value: modeOf(d.mode) },
-                React.createElement(ReportStep, { customer: { ...EMPTY_CUSTOMER, ...(d.customer || {}) }, meta: d.meta || { coordinator: "", generalNotes: "" }, upgrade: d.upgrade || {}, items: d.items || [], aerial: d.aerial || null, markers: d.markers || [], lines: d.lines || [], regions: d.regions || [], signatures: d.signatures || { company: { name: "", img: null }, customer: { name: "", img: null } }, readOnly: true }))));
+            React.createElement(ModeContext.Provider, { value: kind },
+                React.createElement(ReportStep, { customer: { ...EMPTY_CUSTOMER, ...(d.customer || {}) }, meta: d.meta || { coordinator: "", generalNotes: "" }, upgrade: d.upgrade || {}, items: reportItems(d, kind), aerial: d.aerial || null, markers: d.markers || [], lines: d.lines || [], regions: d.regions || [], signatures: d.signatures || { company: { name: "", img: null }, customer: { name: "", img: null } }, readOnly: true }))));
     }
     return (React.createElement("div", null,
-        React.createElement(SectionTitle, null, "\u05D4\u05D9\u05E1\u05D8\u05D5\u05E8\u05D9\u05D9\u05EA \u05EA\u05D9\u05D0\u05D5\u05DE\u05D9\u05DD"),
+        React.createElement(SectionTitle, null, "תיאומי " + COORD_MODES[kind].short),
         error && React.createElement("p", { style: { color: COLORS.red, fontSize: 13.5 } }, error),
         rows === null && !error && React.createElement("p", { style: { color: "#7C8A97", fontSize: 13.5 } }, "\u05D8\u05D5\u05E2\u05DF\u2026"),
-        rows && rows.length === 0 && React.createElement("p", { style: { color: "#7C8A97", fontSize: 13.5 } }, "\u05D0\u05D9\u05DF \u05E2\u05D3\u05D9\u05D9\u05DF \u05EA\u05D9\u05D0\u05D5\u05DE\u05D9\u05DD \u05E9\u05DE\u05D5\u05E8\u05D9\u05DD."),
+        rows && rows.length === 0 && React.createElement("p", { style: { color: "#7C8A97", fontSize: 13.5 } }, `אין עדיין תיאומי ${COORD_MODES[kind].short} שמורים.`),
         onOpenMap && rows && rows.some((r) => r.status === "draft") && (React.createElement("button", { onClick: onOpenMap, style: {
                 width: "100%",
                 marginBottom: 10,
@@ -3029,7 +3078,12 @@ function CoordinationApp({ session }) {
     const [step, setStep] = useState(0);
     const [view, setView] = useState("history"); // app | history — נפתח תמיד ברשימת התיאומים
     const [customer, setCustomer] = useState({ ...EMPTY_CUSTOMER });
-    const [mode, setMode] = useState(DEFAULT_MODE); // solar | upgrade — משנה רק כיתובים
+    const [kind, setKindRaw] = useState(() => modeOf(lsGet(KIND_KEY, DEFAULT_MODE))); // הסוג המוצג ברשימה ובמפה
+    const setKind = (k) => { setKindRaw(k); lsSet(KIND_KEY, k); };
+    const [mode, setMode] = useState(kind); // הסוג שבו עובדים בתיאום הפתוח
+    const [recMode, setRecMode] = useState(kind); // סוג הבית של התיאום, כפי שנשמר
+    const [kinds, setKinds] = useState([kind]); // לאילו רשימות התיאום שייך
+    const openAs = (k) => { setMode(k); setRecMode(k); setKinds([k]); };
     const [meta, setMeta] = useState({ coordinator: "", generalNotes: "" });
     const [upgrade, setUpgrade] = useState({ ...EMPTY_UPGRADE });
     const [items, setItems] = useState([]);
@@ -3075,7 +3129,7 @@ function CoordinationApp({ session }) {
         }
         setSaveState("saving");
         const t = setTimeout(async () => {
-            const payload = { mode, customer, meta, upgrade, items, aerial, markers, lines, regions, signatures };
+            const payload = { mode: recMode, kinds, customer, meta, upgrade, items, aerial, markers, lines, regions, signatures };
             try {
                 if (rowIdRef.current) {
                     const { error } = await sb
@@ -3105,7 +3159,7 @@ function CoordinationApp({ session }) {
             }
         }, 800);
         return () => clearTimeout(t);
-    }, [customer, meta, items, aerial, markers, lines, regions, signatures, userId]);
+    }, [customer, meta, upgrade, recMode, kinds, items, aerial, markers, lines, regions, signatures, userId]);
     // מסמן את התיאום הנוכחי כהושלם (בלי אישור) ומאפס למצב תיאום חדש — בשימוש גם אוטומטית אחרי שליחה
     const finishCoordination = async () => {
         if (rowIdRef.current) {
@@ -3123,7 +3177,7 @@ function CoordinationApp({ session }) {
             rowIdRef.current = null;
         }
         setCustomer({ ...EMPTY_CUSTOMER });
-        setMode(DEFAULT_MODE);
+        openAs(kind);
         setMeta({ coordinator: "", generalNotes: "" });
         setUpgrade({ ...EMPTY_UPGRADE });
         setItems([]);
@@ -3146,7 +3200,7 @@ function CoordinationApp({ session }) {
     const startNewCoordination = () => {
         rowIdRef.current = null;
         setCustomer({ ...EMPTY_CUSTOMER });
-        setMode(DEFAULT_MODE);
+        openAs(kind);
         setMeta({ coordinator: "", generalNotes: "" });
         setUpgrade({ ...EMPTY_UPGRADE });
         setItems([]);
@@ -3161,7 +3215,17 @@ function CoordinationApp({ session }) {
         setView("app");
     };
     // טעינת תיאום מההיסטוריה לעריכה — מסמן את התיאום הנוכחי (אם קיים) כהושלם, וטוען את הנבחר בחזרה כטיוטה
-    const loadCoordinationForEdit = async (row) => {
+    const loadCoordinationForEdit = async (rowOrId) => {
+        let row = rowOrId;
+        if (!row || typeof row !== "object") { // ממפת הסיורים מגיע רק מזהה
+            const { data, error } = await sb.from("coordinations").select("*").eq("id", rowOrId).single();
+            if (error || !data) {
+                console.error(error);
+                alert("שגיאה בטעינת התיאום. נסו שוב.");
+                return;
+            }
+            row = data;
+        }
         if (rowIdRef.current && rowIdRef.current !== row.id) {
             try {
                 await sb
@@ -3182,7 +3246,12 @@ function CoordinationApp({ session }) {
         rowIdRef.current = row.id;
         const d = row.data || {};
         setCustomer({ ...EMPTY_CUSTOMER, ...(d.customer || {}) });
-        setMode(modeOf(d.mode));
+        const ks = kindsOf(d);
+        const k = ks.includes(kind) ? kind : ks[0];
+        setKinds(ks);
+        setRecMode(modeOf(d.mode));
+        setMode(k);
+        setKind(k);
         setMeta(d.meta || { coordinator: "", generalNotes: "" });
         setUpgrade({ ...EMPTY_UPGRADE, ...(d.upgrade || {}) });
         setItems(d.items || []);
@@ -3226,7 +3295,63 @@ function CoordinationApp({ session }) {
             console.error(e);
         }
     };
-    const steps = ["לקוח", "הגדלת חיבור", "ציוד", 'תצ"א', "דוח"];
+    // בחירת סוג בראש המסך: ברשימה ובמפה מסננת; בתוך תיאום עוברת לרשימת הסוג השני
+    const shownKind = view === "app" ? mode : kind;
+    const pickKind = (k) => {
+        if (k === shownKind)
+            return;
+        setKind(k);
+        setStep(0);
+        if (!rowIdRef.current && !hasRealContent())
+            openAs(k); // תיאום ריק פשוט מחליף סוג
+        else if (kinds.includes(k))
+            setMode(k);
+        else if (view === "app")
+            setView("history");
+    };
+    // פתיחת תיאום נפרד מהסוג השני לאותו לקוח. התיאום הנוכחי נשאר כפי שהוא.
+    const createSibling = async () => {
+        const k = otherMode(mode);
+        if (!window.confirm(`לפתוח תיאום ${COORD_MODES[k].short} נפרד ל${customer.name || "לקוח הזה"}? פרטי הלקוח יועתקו, והתיאום הנוכחי יישאר ברשימה שלו.`))
+            return;
+        const cust = { ...customer, systemKwp: k === "upgrade" ? "" : customer.systemKwp, storageKwh: k === "upgrade" ? "" : customer.storageKwh, ordname: "" };
+        const payload = { mode: k, kinds: [k], customer: cust, meta: { coordinator: meta.coordinator || "", generalNotes: "" }, upgrade: { ...EMPTY_UPGRADE }, items: [], aerial: null, markers: [], lines: [], regions: [], signatures: { company: { name: "", img: null }, customer: { name: "", img: null } } };
+        const { data, error } = await sb.from("coordinations").insert({ user_id: userId, data: payload, updated_at: new Date().toISOString() }).select().single();
+        if (error) {
+            console.error(error);
+            alert("לא הצלחנו לפתוח את התיאום. נסו שוב.");
+            return;
+        }
+        logAction(userId, "coordination_created", data.id);
+        alert(`נפתח תיאום ${COORD_MODES[k].short}. הוא מופיע ברשימת ה${COORD_MODES[k].short}.`);
+    };
+    const removeFromOther = () => {
+        const k = otherMode(mode);
+        if (!window.confirm(`להסיר את התיאום מרשימת ה${COORD_MODES[k].short}? הנתונים נשמרים, והוא יופיע רק ב${COORD_MODES[mode].short}.`))
+            return;
+        setKinds([mode]);
+        setRecMode(mode);
+    };
+    const changeKind = () => {
+        const k = otherMode(mode);
+        if (!window.confirm(`להעביר את התיאום לרשימת ה${COORD_MODES[k].short}? הוא לא יופיע יותר ב${COORD_MODES[mode].short}.`))
+            return;
+        openAs(k);
+        setKind(k);
+    };
+    const kindBtn = { background: "#fff", border: `1px solid ${COORD_MODES[mode] ? COLORS.slate : COLORS.line}`, color: COLORS.slate, borderRadius: 9, padding: "7px 11px", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit" };
+    const other = COORD_MODES[otherMode(mode)];
+    const kindCard = (React.createElement("div", { style: { marginTop: 14, background: "#FFF7E6", border: `1px solid ${COLORS.amber}`, borderRadius: 12, padding: "10px 12px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 } },
+        React.createElement("span", { style: { flex: "1 1 100%", fontSize: 13, fontWeight: 700 } }, kinds.length > 1 ? "תיאום משולב: מופיע גם בסולארי וגם בהגדלה" : `סוג התיאום: ${COORD_MODES[mode].short}`),
+        kinds.length > 1
+            ? React.createElement("button", { onClick: removeFromOther, style: kindBtn }, `הצג רק ב${COORD_MODES[mode].short}`)
+            : React.createElement(React.Fragment, null,
+                customer.name && React.createElement("button", { onClick: createSibling, style: kindBtn }, `＋ נדרש גם תיאום ${other.short}`),
+                React.createElement("button", { onClick: changeKind, style: { ...kindBtn, fontWeight: 400, borderColor: COLORS.line } }, `העבר ל${other.short}`))));
+    const STEP_LABELS = { customer: "לקוח", photos: "צילומים", equipment: "ציוד", aerial: 'תצ"א', report: "דוח" };
+    const stepKeys = shownKind === "upgrade" ? ["customer", "photos", "aerial", "report"] : ["customer", "equipment", "aerial", "report"];
+    const stepKey = stepKeys[Math.min(step, stepKeys.length - 1)];
+    const steps = stepKeys.map((k) => STEP_LABELS[k]);
     return (React.createElement(ModeContext.Provider, { value: mode },
         React.createElement("div", { dir: "rtl", style: {
                 minHeight: "100vh",
@@ -3265,18 +3390,18 @@ function CoordinationApp({ session }) {
         }
       `),
             React.createElement("header", { className: "app-header", style: { background: COLORS.ink, color: "#fff", padding: "14px 16px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" } },
-                React.createElement("div", { style: { width: 34, height: 34, borderRadius: 10, background: COLORS.amber, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 } }, COORD_MODES[mode].icon),
+                React.createElement("div", { style: { width: 34, height: 34, borderRadius: 10, background: COLORS.amber, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 } }, COORD_MODES[shownKind].icon),
                 React.createElement("div", { style: { flex: "1 1 150px", minWidth: 0 } },
-                    React.createElement("div", { style: { fontWeight: 800, fontSize: 16 } }, COORD_MODES[mode].title),
+                    React.createElement("div", { style: { fontWeight: 800, fontSize: 16 } }, COORD_MODES[shownKind].title),
                     React.createElement("div", { style: { fontSize: 11.5, color: "#AEBCC9", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, customer.name ? `${customer.name}${customer.ordname ? " · " + customer.ordname : ""}` : "לקוח · תצ״א · דוח PDF"),
-                    React.createElement("div", { style: { display: "inline-flex", marginTop: 6, background: "rgba(255,255,255,0.10)", border: "1px solid rgba(255,255,255,0.22)", borderRadius: 9, padding: 2, gap: 2 } }, Object.values(COORD_MODES).map((m) => (React.createElement("button", { key: m.key, onClick: () => setMode(m.key), style: {
-                            background: mode === m.key ? COLORS.amber : "transparent",
-                            color: mode === m.key ? COLORS.ink : "#CFE0EC",
+                    React.createElement("div", { style: { display: "inline-flex", marginTop: 6, background: "rgba(255,255,255,0.10)", border: "1px solid rgba(255,255,255,0.22)", borderRadius: 9, padding: 2, gap: 2 } }, Object.values(COORD_MODES).map((m) => (React.createElement("button", { key: m.key, onClick: () => pickKind(m.key), style: {
+                            background: shownKind === m.key ? COLORS.amber : "transparent",
+                            color: shownKind === m.key ? COLORS.ink : "#CFE0EC",
                             border: "none",
                             borderRadius: 7,
                             padding: "3px 10px",
                             fontSize: 11.5,
-                            fontWeight: mode === m.key ? 800 : 500,
+                            fontWeight: shownKind === m.key ? 800 : 500,
                             fontFamily: "inherit",
                             whiteSpace: "nowrap",
                         } },
@@ -3356,13 +3481,13 @@ function CoordinationApp({ session }) {
                                 fontFamily: "inherit",
                                 whiteSpace: "nowrap",
                             } }, "\u05D4\u05EA\u05E0\u05EA\u05E7")))),
-            React.createElement("main", { style: { maxWidth: 560, margin: "0 auto", padding: "4px 14px 20px" } }, view === "map" ? (React.createElement(TourMapScreen, { userId: userId, onEdit: loadCoordinationForEdit, onBack: () => setView("history") })) : view === "history" ? (React.createElement(HistoryScreen, { userId: userId, onEdit: loadCoordinationForEdit, onOpenMap: () => setView("map") })) : (React.createElement(React.Fragment, null,
-                step === 0 && (React.createElement(CustomerStep, { customer: customer, setCustomer: setCustomer, meta: meta, setMeta: setMeta })),
-                step === 1 && React.createElement(ConnectionUpgradeStep, { upgrade: upgrade, setUpgrade: setUpgrade }),
-                step === 2 && React.createElement(EquipmentStep, { items: items, setItems: setItems }),
-                step === 3 && React.createElement(AerialStep, { aerial: aerial, setAerial: setAerial, markers: markers, setMarkers: setMarkers, lines: lines, setLines: setLines, regions: regions, setRegions: setRegions, address: customer.address }),
-                step === 4 && React.createElement(ReportStep, { customer: customer, setCustomer: setCustomer, meta: meta, upgrade: upgrade, items: items, aerial: aerial, markers: markers, lines: lines, regions: regions, signatures: signatures, setSignatures: setSignatures, onSent: finishCoordination }),
-                step < 4 && (React.createElement("button", { onClick: () => setStep(step + 1), style: {
+            React.createElement("main", { style: { maxWidth: 560, margin: "0 auto", padding: "4px 14px 20px" } }, view === "map" ? (React.createElement(TourMapScreen, { key: kind, kind: kind, userId: userId, onEdit: loadCoordinationForEdit, onBack: () => setView("history") })) : view === "history" ? (React.createElement(HistoryScreen, { kind: kind, userId: userId, onEdit: loadCoordinationForEdit, onOpenMap: () => setView("map") })) : (React.createElement(React.Fragment, null,
+                stepKey === "customer" && (React.createElement(CustomerStep, { customer: customer, setCustomer: setCustomer, meta: meta, setMeta: setMeta, kindCard: kindCard })),
+                stepKey === "photos" && React.createElement(ConnectionUpgradeStep, { upgrade: upgrade, setUpgrade: setUpgrade }),
+                stepKey === "equipment" && React.createElement(EquipmentStep, { items: items, setItems: setItems }),
+                stepKey === "aerial" && React.createElement(AerialStep, { aerial: aerial, setAerial: setAerial, markers: markers, setMarkers: setMarkers, lines: lines, setLines: setLines, regions: regions, setRegions: setRegions, address: customer.address }),
+                stepKey === "report" && React.createElement(ReportStep, { customer: customer, setCustomer: setCustomer, meta: meta, upgrade: upgrade, items: reportItems({ mode: recMode, items }, mode), aerial: aerial, markers: markers, lines: lines, regions: regions, signatures: signatures, setSignatures: setSignatures, onSent: finishCoordination }),
+                step < steps.length - 1 && (React.createElement("button", { onClick: () => setStep(step + 1), style: {
                         width: "100%",
                         marginTop: 20,
                         background: COLORS.ink,
