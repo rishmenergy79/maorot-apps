@@ -161,11 +161,12 @@ function renderPanelSwitch(){
 
 /* ---------- office: alerts ---------- */
 const telDraft={};document.addEventListener("input",e=>{if((e.target.id||"").startsWith("tel_"))telDraft[e.target.id.slice(4)]=e.target.value;});
-// "אתר בפריוריטי": the click is a request; the sync job reads the customer card in Priority and answers in
+// "אתר בפריוריטי": the click is a request. The bot on the central computer answers within minutes;
+// a client it cannot identify for certain waits for the sync job. Either one answers in
 // phoneLookupDoneAt + phoneLookupError (empty when the number was found and saved) and agentName
 const telWait=r=>!!r.phoneLookupAt&&!(r.phoneLookupDoneAt>=r.phoneLookupAt);
-const telFindNote=r=>telWait(r)?" · ממתין לאיתור בפריוריטי (בסבב הקרוב: 8:39, 13:39, 19:39 בימים א׳–ה׳)":r.phoneLookupDoneAt&&r.phoneLookupError?` · ${r.phoneLookupError} – ${r.agentName?`לפנות לסוכן ${r.agentName} שישיג את המספר`:"לפנות לסוכן שישיג את המספר (שם הסוכן לא רשום בהזמנה)"}`:"";
-const telFindBtn=r=>`<button class="btn sm blue" type="button" data-telfind="${esc(r.id)}" ${telWait(r)?"disabled":""}>${telWait(r)?"✓ ממתין לאיתור":r.phoneLookupDoneAt&&r.phoneLookupError?"לאתר שוב בפריוריטי":"אתר בפריוריטי"}</button>`;
+const telFindNote=r=>telWait(r)?(now()-r.phoneLookupAt<15*60e3?" · מאתר בפריוריטי, בדרך כלל תוך כמה דקות":" · לא אותר מיד, ייבדק בסבב הקרוב (8:39, 13:39, 19:39 בימים א׳–ה׳)"):r.phoneLookupDoneAt&&r.phoneLookupError?` · ${r.phoneLookupError} – ${r.agentName?`לפנות לסוכן ${r.agentName} שישיג את המספר`:"לפנות לסוכן שישיג את המספר (שם הסוכן לא רשום בהזמנה)"}`:"";
+const telFindBtn=r=>`<button class="btn sm blue" type="button" data-telfind="${esc(r.id)}" ${telWait(r)?"disabled":""}>${telWait(r)?"✓ בטיפול":r.phoneLookupDoneAt&&r.phoneLookupError?"לאתר שוב בפריוריטי":"אתר בפריוריטי"}</button>`;
 let alertsOpen=false;try{alertsOpen=localStorage.getItem("hz_alertsOpen")==="1";}catch(_){}
 const ALERT_MIN=3;
 function renderAlerts(){
@@ -555,7 +556,7 @@ document.addEventListener("click",async e=>{
     if(await patch(id,{contactReqAt:now()})){await notify("contact_"+id+"_"+now(),{type:"contact",to:"anna",clientId:id,text:`${myNm} מבקש פרטי קשר של הלקוח ${r.name||""}`});await HZ.pull().catch(()=>{});closeMini();say2("הבקשה נשלחה למשרד");}else ab.disabled=false;return;}
   const b=e.target.closest("[data-notelb]");if(b){askPhone(b.dataset.notelb);return;}
   const c=e.target.closest("[data-notel]");if(c&&!e.target.closest("button,a"))askPhone(c.dataset.notel);
-  const tf=e.target.closest("[data-telfind]");if(tf&&isOffice()&&W()){tf.disabled=true;if(await patch(tf.dataset.telfind,{phoneLookupAt:now()})){await HZ.pull().catch(()=>{});say2("הבקשה נרשמה – המספר יאותר בפריוריטי בסבב הקרוב");}else tf.disabled=false;return;}
+  const tf=e.target.closest("[data-telfind]");if(tf&&isOffice()&&W()){tf.disabled=true;if(await patch(tf.dataset.telfind,{phoneLookupAt:now()})){await HZ.pull().catch(()=>{});say2("הבקשה נרשמה – המספר יגיע בדרך כלל תוך כמה דקות");}else tf.disabled=false;return;}
   const sv=e.target.closest("[data-telsave]");if(sv&&isOffice()&&W()){const i=$("tel_"+sv.dataset.telsave),v=i.value.trim(),n=v.replace(/\D/g,"");if(n.length<9){i.focus();toast("להזין מספר טלפון מלא");return;}
     sv.disabled=true;if(await patch(sv.dataset.telsave,{phone:n.length===10?n.slice(0,3)+"-"+n.slice(3):v}))await HZ.pull().catch(()=>{});else sv.disabled=false;}
 });
