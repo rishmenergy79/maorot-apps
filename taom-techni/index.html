@@ -103,7 +103,7 @@ function kindsFrom(kinds, mode, hasUpgrade) {
 const upgradeHasContent = (u) => !!u && ([u.meterNo, u.existingSize, u.requiredSize, u.notes].some(filled) || !!u.photo || !!u.meterPhoto);
 const kindsOf = (d) => kindsFrom((d || {}).kinds, (d || {}).mode, upgradeHasContent((d || {}).upgrade));
 // שדות קלים לרשימה ולמפה (בלי תמונות), כולל מה שדרוש לקביעת הסוג
-const LIGHT_SELECT = "id, created_at, status, customer:data->customer, kinds:data->kinds, mode:data->>mode, uMeter:data->upgrade->>meterNo, uEx:data->upgrade->>existingSize, uReq:data->upgrade->>requiredSize, uNotes:data->upgrade->>notes";
+const LIGHT_SELECT = "id, created_at, status, customer:data->customer, kinds:data->kinds, mode:data->>mode, uMeter:data->upgrade->>meterNo, uEx:data->upgrade->>existingSize, uReq:data->upgrade->>requiredSize, uNotes:data->upgrade->>notes, closedAt:data->>closedAt";
 let legacyPhotoIds = null;
 async function fetchLightRows(draftOnly) {
     let q = sb.from("coordinations").select(LIGHT_SELECT);
@@ -2721,6 +2721,38 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
             .some((v) => v.includes(q));
     };
     const visibleRows = (rows || []).filter(matches);
+    // סגירת תאום — מסמן שהתאום גמור ומוכן להפצה (נשמר בנתוני התיאום, closedAt)
+    const [closingId, setClosingId] = useState(null);
+    const closeRow = async (row) => {
+        if (!window.confirm("לסגור את התאום? הוא יסומן כסגור ומוכן להפצה."))
+            return;
+        setClosingId(row.id);
+        try {
+            const full = await fetchFull(row);
+            const closedAt = new Date().toISOString();
+            const { error } = await sb
+                .from("coordinations")
+                .update({ data: { ...(full.data || {}), closedAt }, status: "completed", updated_at: closedAt })
+                .eq("id", row.id);
+            if (error)
+                throw error;
+            logAction(userId, "coordination_closed", row.id);
+            setRows((prev) => (prev || []).map((x) => x.id === row.id ? { ...x, status: "completed", closedAt } : x));
+        }
+        catch (e) {
+            console.error(e);
+            alert("שגיאה בסגירת התאום. נסו שוב.");
+        }
+        finally {
+            setClosingId(null);
+        }
+    };
+    // עריכה ישירה מהרשימה — פותחת את התאום בעורך (שינוי בו פותח אותו מחדש, ואז סוגרים שוב)
+    const editRow = (row) => {
+        if (onEdit && window.confirm("לפתוח תיאום זה לעריכה? תיאום פתוח אחר (אם יש) יסומן כהושלם.")) {
+            onEdit(row.id);
+        }
+    };
     // הפצה מחדש — בונה PDF מתוך נתוני התיאום בלי להיכנס אליו
     const reshare = async (row) => {
         setSharingId(row.id);
@@ -3012,6 +3044,7 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
             const d = r.data || {};
             const c = d.customer || {};
             const isDraft = r.status === "draft";
+            const isClosed = !isDraft && !!(r.closedAt || d.closedAt);
             const isChecked = checkedIds.has(r.id);
             return (React.createElement("div", { key: r.id, style: {
                     display: "flex",
@@ -3019,7 +3052,7 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
                     gap: 8,
                     background: COLORS.card,
                     border: `1px solid ${COLORS.line}`,
-                    borderInlineStart: `4px solid ${isDraft ? COLORS.amber : COLORS.green}`,
+                    borderInlineStart: `4px solid ${isDraft ? COLORS.amber : isClosed ? COLORS.green : "#9AA7B2"}`,
                     borderRadius: 12,
                     padding: "10px 12px",
                 } },
@@ -3039,34 +3072,62 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
                         React.createElement("span", { style: {
                                 fontSize: 10.5,
                                 fontWeight: 800,
-                                color: isDraft ? "#8A6D00" : COLORS.green,
-                                background: isDraft ? "#FFF3D6" : "#E8F6EE",
+                                color: isDraft ? "#8A6D00" : isClosed ? COLORS.green : "#5B6B7A",
+                                background: isDraft ? "#FFF3D6" : isClosed ? "#E8F6EE" : "#EEF1F4",
                                 borderRadius: 6,
                                 padding: "2px 7px",
                                 whiteSpace: "nowrap",
-                            } }, isDraft ? "בתהליך" : "הושלם")),
+                            } }, isDraft ? "בתהליך" : isClosed ? "סגור · מוכן להפצה" : "הושלם")),
                     React.createElement("div", { style: { fontSize: 12.5, color: "#5B6B7A", marginTop: 4 } },
                         c.ordname ? `הזמנה ${c.ordname} · ` : "",
                         c.address ? `${c.address} · ` : "",
                         new Date(r.created_at).toLocaleDateString("he-IL"),
                         " ",
                         new Date(r.created_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }))),
-                React.createElement("button", { onClick: (e) => {
-                        e.stopPropagation();
-                        reshare(r);
-                    }, disabled: sharingId != null, title: "\u05D4\u05E4\u05E5 \u05DE\u05D7\u05D3\u05E9 \u05D0\u05EA \u05D4\u05D3\u05D5\u05D7", style: {
-                        alignSelf: "center",
-                        background: sharingId === r.id ? COLORS.line : "#fff",
-                        color: COLORS.slate,
-                        border: `1.5px solid ${COLORS.slate}`,
-                        borderRadius: 9,
-                        padding: "7px 10px",
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                        fontFamily: "inherit",
-                        whiteSpace: "nowrap",
-                        opacity: sharingId != null && sharingId !== r.id ? 0.5 : 1,
-                    } }, sharingId === r.id ? "מפיק…" : "📤 הפץ")));
+                React.createElement("div", { style: { display: "flex", flexDirection: "column", justifyContent: "center", gap: 6 } },
+                    isClosed ? (React.createElement("button", { onClick: (e) => {
+                            e.stopPropagation();
+                            reshare(r);
+                        }, disabled: sharingId != null, title: "\u05D4\u05E4\u05E5 \u05D0\u05EA \u05D4\u05D3\u05D5\u05D7", style: {
+                            background: sharingId === r.id ? COLORS.line : COLORS.green,
+                            color: "#fff",
+                            border: `1.5px solid ${COLORS.green}`,
+                            borderRadius: 9,
+                            padding: "7px 10px",
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            fontFamily: "inherit",
+                            whiteSpace: "nowrap",
+                            opacity: sharingId != null && sharingId !== r.id ? 0.5 : 1,
+                        } }, sharingId === r.id ? "מפיק…" : "📤 הפץ")) : (React.createElement("button", { onClick: (e) => {
+                            e.stopPropagation();
+                            closeRow(r);
+                        }, disabled: closingId != null, title: "\u05EA\u05D0\u05D5\u05DD \u05E1\u05D2\u05D5\u05E8 \u05D5\u05DE\u05D5\u05DB\u05DF \u05DC\u05D4\u05E4\u05E6\u05D4", style: {
+                            background: "#fff",
+                            color: COLORS.green,
+                            border: `1.5px solid ${COLORS.green}`,
+                            borderRadius: 9,
+                            padding: "7px 10px",
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            fontFamily: "inherit",
+                            whiteSpace: "nowrap",
+                            opacity: closingId != null && closingId !== r.id ? 0.5 : 1,
+                        } }, closingId === r.id ? "סוגר…" : "✅ סגור תאום")),
+                    onEdit && (React.createElement("button", { onClick: (e) => {
+                            e.stopPropagation();
+                            editRow(r);
+                        }, title: "\u05E2\u05E8\u05D5\u05DA \u05D0\u05EA \u05D4\u05EA\u05D0\u05D5\u05DD", style: {
+                            background: "#fff",
+                            color: COLORS.slate,
+                            border: `1.5px solid ${COLORS.slate}`,
+                            borderRadius: 9,
+                            padding: "7px 10px",
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            fontFamily: "inherit",
+                            whiteSpace: "nowrap",
+                        } }, "✏️ ערוך")))));
         }))));
 }
 /* ---------- אפליקציה ראשית ---------- */
