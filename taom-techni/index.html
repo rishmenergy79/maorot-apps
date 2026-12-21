@@ -660,7 +660,7 @@ function StickerView({ photo, stickers = [], width, alt }) {
     const cw = typeof width === "number" ? width : measured || 320;
     const numberMap = numberImageStickers(stickers);
     return (React.createElement("div", { style: { display: "inline-block", width: width || "100%" } },
-        React.createElement("div", { ref: boxRef, style: { position: "relative", width: "100%" } },
+        React.createElement("div", { ref: boxRef, style: { position: "relative", width: "100%", overflow: "hidden", isolation: "isolate", borderRadius: 8 } },
             React.createElement("img", { src: photo, alt: alt, style: { width: "100%", borderRadius: 8, border: `1px solid ${COLORS.line}`, display: "block" } }),
             stickers.map((st) => renderSticker(st, { interactive: false, containerWidthPx: cw, number: numberMap.get(st.id) }))),
         React.createElement(StickerLegend, { stickers: stickers, numberMap: numberMap })));
@@ -891,7 +891,7 @@ function PhotoAnnotator({ photo, onPhoto, stickers = [], onStickers, label, allo
                 "\u05DC\u05E9\u05D9\u05E0\u05D5\u05D9",
                 React.createElement("br", null),
                 "\u05D2\u05D5\u05D3\u05DC"))),
-            React.createElement("div", { ref: containerRef, onClick: () => setSelected(null), style: { flex: 1, minWidth: 0, position: "relative", borderRadius: 10, overflow: "hidden", border: `1px solid ${COLORS.line}`, touchAction: "none" } },
+            React.createElement("div", { ref: containerRef, onClick: () => setSelected(null), style: { flex: 1, minWidth: 0, position: "relative", borderRadius: 10, overflow: "hidden", isolation: "isolate", border: `1px solid ${COLORS.line}`, touchAction: "none" } },
                 React.createElement("img", { src: photo, alt: label, style: { width: "100%", display: "block", userSelect: "none" }, draggable: false }),
                 (() => {
                     const numberMap = numberImageStickers(stickers);
@@ -3529,6 +3529,7 @@ function CoordinationApp({ session }) {
             React.createElement("nav", { className: "app-nav", style: {
                     position: "fixed",
                     bottom: 0,
+                    zIndex: 50, // מעל מדבקות התמונה בגלילה, מתחת לחלונות העריכה (999)
                     insetInlineStart: 0,
                     insetInlineEnd: 0,
                     background: "#fff",
