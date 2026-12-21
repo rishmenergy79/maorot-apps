@@ -640,10 +640,27 @@ function renderSticker(st, { interactive, selected, onDown, onDelete, onLineDown
 }
 // תצוגה לא-אינטראקטיבית של תמונה עם מדבקות (לדוח)
 function StickerView({ photo, stickers = [], width, alt }) {
-    const cw = typeof width === "number" ? width : 320;
+    // רוחב התצוגה בפועל: כשהרוחב באחוזים (בדוח) מודדים את הקונטיינר, אחרת גובה מדבקות התמונה מחושב לפי 320 ויוצא פחוס
+    const boxRef = useRef(null);
+    const [measured, setMeasured] = useState(null);
+    React.useLayoutEffect(() => {
+        if (typeof width === "number" || !boxRef.current)
+            return;
+        const update = () => {
+            if (boxRef.current && boxRef.current.clientWidth)
+                setMeasured(boxRef.current.clientWidth);
+        };
+        update();
+        if (typeof ResizeObserver === "undefined")
+            return;
+        const ro = new ResizeObserver(update);
+        ro.observe(boxRef.current);
+        return () => ro.disconnect();
+    }, [width, photo]);
+    const cw = typeof width === "number" ? width : measured || 320;
     const numberMap = numberImageStickers(stickers);
     return (React.createElement("div", { style: { display: "inline-block", width: width || "100%" } },
-        React.createElement("div", { style: { position: "relative", width: "100%" } },
+        React.createElement("div", { ref: boxRef, style: { position: "relative", width: "100%" } },
             React.createElement("img", { src: photo, alt: alt, style: { width: "100%", borderRadius: 8, border: `1px solid ${COLORS.line}`, display: "block" } }),
             stickers.map((st) => renderSticker(st, { interactive: false, containerWidthPx: cw, number: numberMap.get(st.id) }))),
         React.createElement(StickerLegend, { stickers: stickers, numberMap: numberMap })));
