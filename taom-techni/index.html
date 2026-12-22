@@ -2903,6 +2903,7 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 4000);
             }
+            await markSent([row]);
         }
         catch (e) {
             if (e && e.name === "AbortError")
@@ -2913,6 +2914,36 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
         finally {
             setSharingId(null);
         }
+    };
+    /* הפצת דוח מעבירה את התיאום ל"סגור / בוצע": נרשמים closedAt (אם חסר) ו-sentAt.
+       תיאום שעדיין בתהליך (טיוטה) לא נסגר בהפצה. */
+    const markSent = async (list) => {
+        const now = new Date().toISOString();
+        const done = [];
+        for (const row of list) {
+            if (row.status === "draft")
+                continue;
+            try {
+                const full = await fetchFull(row);
+                const d = full.data || {};
+                const { error } = await sb.from("coordinations")
+                    .update({ data: { ...d, closedAt: d.closedAt || now, sentAt: now }, status: "completed", updated_at: now })
+                    .eq("id", row.id);
+                if (error)
+                    throw error;
+                logAction(userId, "coordination_sent", row.id);
+                done.push(row.id);
+            }
+            catch (e) {
+                console.error(e);
+            }
+        }
+        if (done.length)
+            setRows((prev) => (prev || []).map((x) => done.includes(x.id) ? { ...x, status: "completed", closedAt: x.closedAt || now } : x));
+        const skipped = list.length - done.length;
+        if (skipped > 0)
+            alert(`${done.length} תיאומים הועברו ל"סגור / בוצע". ${skipped} לא הועברו (בתהליך או שגיאה).`);
+        return done;
     };
     /* ---------- הפצת תיאומים מסומנים ---------- */
     const checkedRows = () => (rows || []).filter((r) => checkedIds.has(r.id));
@@ -2985,6 +3016,8 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
             }
             setShareOpen(false);
             setReadyFiles(null);
+            await markSent(checkedRows());
+            setCheckedIds(new Set());
         }
         catch (e) {
             if (e && e.name === "AbortError")
@@ -3132,6 +3165,12 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
             const on = tab === t;
             return React.createElement("button", { key: t, onClick: () => setTab(t), style: { flex: 1, background: on ? col : "#fff", color: on ? "#fff" : col, border: `1.5px solid ${col}`, borderRadius: 9, padding: "8px 0", fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" } }, label, " (", tabCount(t), ")");
         }))),
+        visibleRows.length > 0 && (() => {
+            const all = visibleRows.every((r) => checkedIds.has(r.id));
+            return React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 8, margin: "0 0 10px", padding: "0 4px", fontSize: 13, fontWeight: 700, color: COLORS.ink, cursor: "pointer" } },
+                React.createElement("input", { type: "checkbox", checked: all, onChange: () => setCheckedIds(all ? new Set() : new Set(visibleRows.map((r) => r.id))), style: { width: 20, height: 20, cursor: "pointer" } }),
+                all ? "בטל סימון של כולם" : `סמן את כולם (${visibleRows.length})`);
+        })(),
         rows && rows.length > 0 && query && (React.createElement("p", { style: { fontSize: 12, color: "#7C8A97", marginTop: 0, marginBottom: 8 } },
             visibleRows.length,
             " \u05DE\u05EA\u05D5\u05DA ",
@@ -3163,7 +3202,8 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
                     readyFiles.length,
                     " \u05D3\u05D5\u05D7\u05D5\u05EA"),
                 React.createElement("p", { style: { fontSize: 12, color: "#7C8A97", margin: 0, lineHeight: 1.5, textAlign: "center" } }, "\u05D9\u05D9\u05E4\u05EA\u05D7 \u05EA\u05E4\u05E8\u05D9\u05D8 \u05D4\u05E9\u05D9\u05EA\u05D5\u05E3 \u05E9\u05DC \u05D4\u05DE\u05DB\u05E9\u05D9\u05E8 \u2014 \u05D5\u05D5\u05D0\u05D8\u05E1\u05D0\u05E4, \u05DE\u05D9\u05D9\u05DC, \u05D3\u05E8\u05D9\u05D9\u05D1 \u05D5\u05DB\u05DC \u05E9\u05D0\u05E8 \u05D4\u05D0\u05E4\u05E9\u05E8\u05D5\u05D9\u05D5\u05EA."),
-                React.createElement("button", { onClick: () => { downloadFiles(readyFiles); setShareOpen(false); setReadyFiles(null); }, style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "10px 0", fontSize: 13, fontFamily: "inherit" } }, "\u2B07\uFE0F \u05D4\u05D5\u05E8\u05D3\u05D4 \u05DC\u05DE\u05DB\u05E9\u05D9\u05E8 \u05D1\u05DE\u05E7\u05D5\u05DD"))) : (React.createElement(React.Fragment, null,
+                React.createElement("button", { onClick: async () => { downloadFiles(readyFiles); setShareOpen(false); setReadyFiles(null); await markSent(checkedRows()); setCheckedIds(new Set()); }, style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "10px 0", fontSize: 13, fontFamily: "inherit" } }, "\u2B07\uFE0F \u05D4\u05D5\u05E8\u05D3\u05D4 \u05DC\u05DE\u05DB\u05E9\u05D9\u05E8 \u05D1\u05DE\u05E7\u05D5\u05DD"))) : (React.createElement(React.Fragment, null,
+                React.createElement("p", { style: { fontSize: 12, color: COLORS.green, margin: 0, textAlign: "center", fontWeight: 700 } }, "אחרי הפצת הדוחות (שיתוף או הורדה) התיאומים יעברו ל״סגור / בוצע״"),
                 React.createElement("button", { onClick: prepareSelected, style: { background: COLORS.ink, color: "#fff", border: "none", borderRadius: 9, padding: "13px 0", fontSize: 14, fontWeight: 800, fontFamily: "inherit" } }, "\uD83D\uDCC4 \u05D4\u05E4\u05E7 \u05D5\u05E9\u05EA\u05E3 \u05D0\u05EA \u05D4\u05D3\u05D5\u05D7\u05D5\u05EA (PDF)"),
                 React.createElement("div", { style: { display: "flex", gap: 8 } },
                     React.createElement("button", { onClick: shareSummaryText, style: { flex: 1, background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "10px 0", fontSize: 13, fontFamily: "inherit" } }, "\uD83D\uDCAC \u05E9\u05DC\u05D7 \u05E8\u05E9\u05D9\u05DE\u05D4 \u05DB\u05D8\u05E7\u05E1\u05D8"),
