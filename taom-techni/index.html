@@ -2961,15 +2961,25 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
             return;
         setReadyFiles(null);
         const files = [];
+        const failed = [];
         try {
             for (let i = 0; i < list.length; i++) {
                 setPrep({ done: i, total: list.length });
                 const full = await fetchFull(list[i]);
                 const blob = await buildPdfFromData(full.data || {}, kind);
-                if (blob)
-                    files.push(new File([blob], fileNameFor(list[i], full.data), { type: "application/pdf" }));
+                if (blob) {
+                    const f = new File([blob], fileNameFor(list[i], full.data), { type: "application/pdf" });
+                    f.rowId = list[i].id;
+                    files.push(f);
+                }
+                else {
+                    const c = (list[i].data || {}).customer || {};
+                    failed.push([c.name, c.ordname].filter(Boolean).join(" · ") || "ללא שם");
+                }
             }
             setPrep(null);
+            if (failed.length)
+                alert(`לא ניתן היה להפיק ${failed.length} דוחות, והם לא יופצו ולא יעברו ל"סגור / בוצע":\n` + failed.join("\n"));
             if (files.length === 0) {
                 alert("לא ניתן היה להפיק את הדוחות. נסו שוב.");
                 return;
@@ -2982,7 +2992,43 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
             alert("שגיאה בהפקת הדוחות.");
         }
     };
-    const downloadFiles = (files) => {
+    const saveBlob = (blob, name) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 4000);
+    };
+    const loadZipLib = () => window.JSZip ? Promise.resolve(window.JSZip) : new Promise((res, rej) => {
+        const sc = document.createElement("script");
+        sc.src = "https://unpkg.com/jszip@3.10.1/dist/jszip.min.js";
+        sc.onload = () => window.JSZip ? res(window.JSZip) : rej(new Error("jszip"));
+        sc.onerror = () => rej(new Error("jszip"));
+        document.head.appendChild(sc);
+    });
+    // יותר מקובץ אחד יורד כקובץ ZIP אחד; אם אי אפשר לטעון ZIP — הורדה אחד־אחד כמו קודם
+    const downloadFiles = async (files) => {
+        if (files.length > 1) {
+            try {
+                const JSZip = await loadZipLib();
+                const zip = new JSZip();
+                const used = new Set();
+                files.forEach((f) => {
+                    let n = f.name, k = 2;
+                    while (used.has(n)) n = f.name.replace(/\.pdf$/i, `_${k++}.pdf`);
+                    used.add(n);
+                    zip.file(n, f);
+                });
+                const blob = await zip.generateAsync({ type: "blob" });
+                saveBlob(blob, `Coordinations_${files.length}_${new Date().toISOString().slice(0, 10)}.zip`);
+                return;
+            }
+            catch (e) {
+                console.error(e);
+            }
+        }
         files.forEach((f, i) => {
             setTimeout(() => {
                 const url = URL.createObjectURL(f);
@@ -2995,37 +3041,41 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
         });
     };
     // שיתוף הקבצים דרך תפריט השיתוף של המכשיר — משם אפשר לוואטסאפ, מייל, דרייב וכו'
+    const sentRowsOf = (files) => {
+        const ids = new Set(files.map((f) => f.rowId));
+        return (rows || []).filter((r) => ids.has(r.id));
+    };
+    const finishDelivery = async (files) => {
+        setShareOpen(false);
+        setReadyFiles(null);
+        await markSent(sentRowsOf(files));
+        setCheckedIds(new Set());
+    };
     const shareReadyFiles = async () => {
         const files = readyFiles || [];
         if (files.length === 0)
             return;
         const title = files.length === 1 ? "דוח תיאום טכני" : `דוחות תיאום טכני (${files.length})`;
-        try {
-            if (navigator.canShare && navigator.canShare({ files })) {
+        if (navigator.canShare && navigator.canShare({ files })) {
+            try {
                 await navigator.share({ files, title });
             }
-            else if (navigator.canShare && navigator.canShare({ files: [files[0]] })) {
-                // המכשיר תומך בקובץ אחד בלבד — משתפים אחד־אחד
-                for (const f of files) {
-                    await navigator.share({ files: [f], title: f.name });
-                }
+            catch (e) {
+                if (e && e.name === "AbortError")
+                    return; // המשתמש ביטל — שום דבר לא נשלח
+                console.error(e);
+                await downloadFiles(files);
+                alert("השיתוף לא הושלם. הדוחות ירדו למכשיר במקום.");
             }
-            else {
-                downloadFiles(files);
-                alert("המכשיר הזה לא תומך בשיתוף קבצים ישירות. הדוחות ירדו למכשיר ואפשר לצרף אותם ידנית.");
-            }
-            setShareOpen(false);
-            setReadyFiles(null);
-            await markSent(checkedRows());
-            setCheckedIds(new Set());
+            await finishDelivery(files);
+            return;
         }
-        catch (e) {
-            if (e && e.name === "AbortError")
-                return; // המשתמש ביטל
-            console.error(e);
-            downloadFiles(files);
-            alert("השיתוף לא הושלם. הדוחות ירדו למכשיר במקום.");
-        }
+        // הדפדפן לא משתף את כל הקבצים יחד (בכרום יש מגבלה של 10) — מורידים את כולם בקובץ ZIP אחד
+        await downloadFiles(files);
+        alert(files.length > 1
+            ? `אי אפשר לשתף ${files.length} דוחות יחד מהמכשיר הזה, ולכן הם ירדו כקובץ ZIP אחד לתיקיית ההורדות.`
+            : "המכשיר הזה לא תומך בשיתוף קבצים ישירות. הדוח ירד למכשיר ואפשר לצרף אותו ידנית.");
+        await finishDelivery(files);
     };
     // טקסט מסכם לשיתוף מהיר — שם לקוח, מספר הזמנה, יישוב ותאריך
     const selectedSummary = () => {
@@ -3190,6 +3240,15 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
                 React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
                     React.createElement("button", { onClick: () => { setCheckedIds(new Set()); setShareOpen(false); setReadyFiles(null); }, style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8, padding: "6px 12px", fontSize: 12.5, fontFamily: "inherit" } }, "\u05D1\u05D8\u05DC \u05E1\u05D9\u05DE\u05D5\u05DF"),
                     React.createElement("button", { onClick: () => { setShareOpen((v) => !v); setReadyFiles(null); }, style: { background: COLORS.ink, color: "#fff", border: "none", borderRadius: 8, padding: "6px 14px", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit" } }, "\uD83D\uDCE4 \u05D4\u05E4\u05E5 \u05E0\u05D1\u05D7\u05E8\u05D9\u05DD"),
+                    React.createElement("button", { onClick: async () => {
+                            const list = checkedRows();
+                            if (!list.length || !window.confirm(`להעביר ${list.length} תיאומים ל"סגור / בוצע" בלי להפיק דוחות?`))
+                                return;
+                            setShareOpen(false);
+                            setReadyFiles(null);
+                            await markSent(list);
+                            setCheckedIds(new Set());
+                        }, style: { background: COLORS.green, color: "#fff", border: "none", borderRadius: 8, padding: "6px 14px", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit" } }, "✅ העבר לסגור"),
                     React.createElement("button", { onClick: deleteChecked, disabled: deleting, style: { background: COLORS.red, color: "#fff", border: "none", borderRadius: 8, padding: "6px 14px", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", opacity: deleting ? 0.6 : 1 } }, deleting ? "מוחק…" : "🗑 מחק נבחרים"))),
             shareOpen && (React.createElement("div", { style: { marginTop: 10, background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 10, padding: 10, display: "grid", gap: 8 } }, prep ? (React.createElement("div", { style: { fontSize: 13, color: COLORS.slate, fontWeight: 700, textAlign: "center", padding: "8px 0" } },
                 "\u05DE\u05E4\u05D9\u05E7 \u05D3\u05D5\u05D7 ",
@@ -3202,7 +3261,7 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
                     readyFiles.length,
                     " \u05D3\u05D5\u05D7\u05D5\u05EA"),
                 React.createElement("p", { style: { fontSize: 12, color: "#7C8A97", margin: 0, lineHeight: 1.5, textAlign: "center" } }, "\u05D9\u05D9\u05E4\u05EA\u05D7 \u05EA\u05E4\u05E8\u05D9\u05D8 \u05D4\u05E9\u05D9\u05EA\u05D5\u05E3 \u05E9\u05DC \u05D4\u05DE\u05DB\u05E9\u05D9\u05E8 \u2014 \u05D5\u05D5\u05D0\u05D8\u05E1\u05D0\u05E4, \u05DE\u05D9\u05D9\u05DC, \u05D3\u05E8\u05D9\u05D9\u05D1 \u05D5\u05DB\u05DC \u05E9\u05D0\u05E8 \u05D4\u05D0\u05E4\u05E9\u05E8\u05D5\u05D9\u05D5\u05EA."),
-                React.createElement("button", { onClick: async () => { downloadFiles(readyFiles); setShareOpen(false); setReadyFiles(null); await markSent(checkedRows()); setCheckedIds(new Set()); }, style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "10px 0", fontSize: 13, fontFamily: "inherit" } }, "\u2B07\uFE0F \u05D4\u05D5\u05E8\u05D3\u05D4 \u05DC\u05DE\u05DB\u05E9\u05D9\u05E8 \u05D1\u05DE\u05E7\u05D5\u05DD"))) : (React.createElement(React.Fragment, null,
+                React.createElement("button", { onClick: async () => { const fs = readyFiles; await downloadFiles(fs); await finishDelivery(fs); }, style: { background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 9, padding: "10px 0", fontSize: 13, fontFamily: "inherit" } }, "\u2B07\uFE0F \u05D4\u05D5\u05E8\u05D3\u05D4 \u05DC\u05DE\u05DB\u05E9\u05D9\u05E8 \u05D1\u05DE\u05E7\u05D5\u05DD"))) : (React.createElement(React.Fragment, null,
                 React.createElement("p", { style: { fontSize: 12, color: COLORS.green, margin: 0, textAlign: "center", fontWeight: 700 } }, "אחרי הפצת הדוחות (שיתוף או הורדה) התיאומים יעברו ל״סגור / בוצע״"),
                 React.createElement("button", { onClick: prepareSelected, style: { background: COLORS.ink, color: "#fff", border: "none", borderRadius: 9, padding: "13px 0", fontSize: 14, fontWeight: 800, fontFamily: "inherit" } }, "\uD83D\uDCC4 \u05D4\u05E4\u05E7 \u05D5\u05E9\u05EA\u05E3 \u05D0\u05EA \u05D4\u05D3\u05D5\u05D7\u05D5\u05EA (PDF)"),
                 React.createElement("div", { style: { display: "flex", gap: 8 } },
