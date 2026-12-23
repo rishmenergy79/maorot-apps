@@ -129,27 +129,52 @@ function useAutoRefresh(reload, deps) {
         return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("focus", onVis); clearInterval(t); };
     }, deps);
 }
+/* השליפה במנות: כל תיאום שומר תמונות בתוך data, ולכן שליפת שדה קל מכל הטבלה בבת אחת
+   עוברת את מגבלת הזמן של השרת (נכשל ב-23/12/2026 עם 158 תיאומים). קודם רשימת מזהים קלה,
+   ואז מנות קטנות במקביל — כל מנה עומדת במגבלה גם כשהטבלה גדלה. */
+const LIGHT_CHUNK = 20, LIGHT_PARALLEL = 4;
+async function inChunks(ids, fn) {
+    const parts = [];
+    for (let i = 0; i < ids.length; i += LIGHT_CHUNK) parts.push(ids.slice(i, i + LIGHT_CHUNK));
+    const out = new Array(parts.length);
+    let next = 0;
+    const worker = async () => { while (next < parts.length) { const k = next++; out[k] = await fn(parts[k]); } };
+    await Promise.all(Array.from({ length: Math.min(LIGHT_PARALLEL, parts.length) }, worker));
+    return out.flat();
+}
 async function fetchLightRowsRaw(draftOnly) {
-    let q = sb.from("coordinations").select(LIGHT_SELECT);
+    let iq = sb.from("coordinations").select("id");
     if (draftOnly)
-        q = q.eq("status", "draft");
+        iq = iq.eq("status", "draft");
+    const { data: idRows, error: idErr } = await iq.order("created_at", { ascending: false });
+    if (idErr)
+        throw idErr;
+    const ids = (idRows || []).map((x) => x.id);
+    const order = new Map(ids.map((id, k) => [id, k]));
     // תיאומים ישנים שיש בהם תמונת הגדלה. נבדק פעם אחת בכל פתיחה, כי תיאום חדש כבר שומר kinds.
     if (!legacyPhotoIds)
-        legacyPhotoIds = sb.from("coordinations").select("id").is("data->kinds", null)
-            .or("data->upgrade->>photo.like.data*,data->upgrade->>meterPhoto.like.data*")
-            .then(({ data, error }) => { if (error)
-            throw error; return new Set((data || []).map((x) => x.id)); });
-    let main, photoIds;
+        legacyPhotoIds = inChunks(ids, async (part) => {
+            const { data, error } = await sb.from("coordinations").select("id").in("id", part).is("data->kinds", null)
+                .or("data->upgrade->>photo.like.data*,data->upgrade->>meterPhoto.like.data*");
+            if (error)
+                throw error;
+            return (data || []).map((x) => x.id);
+        }).then((list) => new Set(list));
+    let rows, photoIds;
     try {
-        [main, photoIds] = await Promise.all([q.order("created_at", { ascending: false }), legacyPhotoIds]);
+        [rows, photoIds] = await Promise.all([inChunks(ids, async (part) => {
+                const { data, error } = await sb.from("coordinations").select(LIGHT_SELECT).in("id", part);
+                if (error)
+                    throw error;
+                return data || [];
+            }), legacyPhotoIds]);
     }
     catch (e) {
         legacyPhotoIds = null;
         throw e;
     }
-    if (main.error)
-        throw main.error;
-    return (main.data || []).map((r) => ({ ...r, kindList: kindsFrom(r.kinds, r.mode, [r.uMeter, r.uEx, r.uReq, r.uNotes].some(filled) || photoIds.has(r.id)) }));
+    rows.sort((a, b) => order.get(a.id) - order.get(b.id));
+    return rows.map((r) => ({ ...r, kindList: kindsFrom(r.kinds, r.mode, [r.uMeter, r.uEx, r.uReq, r.uNotes].some(filled) || photoIds.has(r.id)) }));
 }
 // ציוד סולארי לא נכנס לדוח הגדלה של תיאום ששייך לשני הסוגים
 const reportItems = (d, kind) => (kind === "upgrade" && modeOf(d.mode) !== "upgrade" ? [] : d.items || []);
