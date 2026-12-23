@@ -70,7 +70,7 @@ h1{font-family:var(--f-display);font-weight:700;font-size:26px;margin:12px 0 2px
     </div>
     <h1 style="display:flex;align-items:center;gap:10px"><img src="icons/icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,.18)">הצבות וכניסה לפרוייקט</h1>
     <p class="sub" id="subLine">תיק הכנה להצבה לכל לקוח, מהקליטה בוואטסאפ ועד כניסה לביצוע</p>
-    <p class="ver" id="ver">גרסה 1.9 · 20.12.2026</p>
+    <p class="ver" id="ver">גרסה 2.0 · 23.12.2026</p>
     <div class="pipe" id="pipe"></div>
   </div>
 </section>
@@ -146,6 +146,18 @@ body.locked .toolbar,body.locked main,body.locked .pipe,body.locked .hdr-actions
 .urow .full{grid-column:1/-1}.urow.off{opacity:.7}
 @media (max-width:520px){.urow{grid-template-columns:1fr}}
 .alert.hit{outline:3px solid var(--sun)}
+.selbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:0 0 8px}
+.selbar .ck{display:inline-flex;gap:6px;align-items:center;font-weight:700;font-size:14px;cursor:pointer}
+.selbar .f.inl{flex-direction:row;align-items:center;gap:6px}.selbar .f.inl input{min-height:34px;padding:4px 8px;width:12em}
+.selbar [data-rsend],.selbar [data-autopri]{margin-inline-start:auto}
+.rck{width:22px;height:22px;flex:0 0 auto;accent-color:var(--blue);cursor:pointer}
+.alert.sel{outline:2px solid var(--blue);background:#eef4ff}
+.itags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+a.addr.cl{display:block;text-decoration:none;color:var(--fg);margin-top:3px;font-size:14.5px;padding:2px 0}a.addr.cl:hover,a.addr.cl:active{color:var(--blue);text-decoration:underline}
+.conf .btn{white-space:normal;height:auto}.conf{margin-top:12px;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.sigbox{border:2px dashed #94a3b8;border-radius:12px;background:#fff;touch-action:none}.sigbox canvas,.sigbox img{display:block;width:100%;height:auto;cursor:crosshair}
+.conbox{border:1px dashed var(--line);border-radius:12px;padding:10px 12px}
+label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-size:14px;color:var(--fg);cursor:pointer}label.ck.off{opacity:.5;cursor:default}label.ck input{width:20px;height:20px}
 .qres .grp{padding:6px 10px 2px;font-size:12px;font-weight:800;color:var(--muted)}
 #docDlg{z-index:25}#docSheet{max-width:900px}
 .docbox{background:#e6ebf5;border-radius:10px;overflow:auto;height:72vh;text-align:center;padding:8px;direction:ltr}
@@ -161,13 +173,18 @@ body.locked .toolbar,body.locked main,body.locked .pipe,body.locked .hdr-actions
   <div id="officeView">
     <h2 class="sec-h" id="boardH">לוח כניסות לביצוע והתקנות <small id="bLbl"></small>
       <span class="calnav"><button class="btn sm" type="button" id="bPrev">→ חודש קודם</button><button class="btn sm" type="button" id="bNow">החודש</button><button class="btn sm" type="button" id="bNext">חודש הבא ←</button><button class="btn sm primary" type="button" id="bAdd" hidden>+ התקנה</button></span></h2>
-    <div class="blegend" id="bLegend"></div>
+    <div class="blegend" id="bLegend" role="group" aria-label="סטטוסים – לחיצה מציגה את כל ההתקנות בסטטוס"></div>
+    <div class="bstat" id="bStatList" hidden></div>
     <div class="mcal" id="bCal"></div>
     <div id="bTable"></div>
+    <h2 class="sec-h" id="readyH">מוכן למסירה <small id="readySum"></small></h2>
+    <div class="selbar" id="readyBar" hidden></div>
+    <div class="alerts" id="readyList"></div>
     <h2 class="sec-h">דורש טיפול <small id="alertSum"></small><span class="calnav"><button class="btn sm" type="button" id="alertToggle" aria-expanded="false">הרחבה ▾</button></span></h2>
     <div class="alerts" id="alerts"></div>
     <h2 class="sec-h" id="inboxH">הזמנות PV בלי תיק <small id="inboxSum"></small>
       <span class="calnav" id="inboxTabs"><button class="btn sm" type="button" data-itab="new" aria-pressed="true">ממתינות</button><button class="btn sm" type="button" data-itab="sent" aria-pressed="false">נשלחו למדידה</button></span></h2>
+    <div class="selbar" id="inboxBar" hidden></div>
     <div class="alerts" id="inboxList"></div>
   </div>
 
@@ -238,7 +255,24 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 .ich{display:block;width:100%;text-align:start;font:inherit;font-size:12px;line-height:1.25;background:var(--chip);color:var(--fg);border:0;border-inline-start:4px solid var(--c,var(--g1));border-radius:6px;padding:3px 5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ich.exec{border-inline-start-style:dashed}
 .blegend{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
-.blegend span{font-size:12px;background:var(--surface);border:1px solid var(--line);border-inline-start:5px solid var(--c);border-radius:8px;padding:2px 8px;color:var(--fg)}
+.blegend .lg{font:inherit;font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:8px;background:var(--c);color:#fff;border:2px solid var(--c);border-radius:999px;padding:5px 6px 5px 12px;cursor:pointer;min-height:36px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.blegend .lg b{background:#fff;color:var(--c);border-radius:999px;min-width:24px;padding:1px 7px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.blegend .lg.exec{background:var(--surface);color:var(--c);border-style:dashed}.blegend .lg.exec b{background:var(--c);color:#fff}
+.blegend .lg[aria-pressed="true"]{outline:3px solid #fff;outline-offset:2px}
+.bstat{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:12px;padding:10px 12px;margin:0 0 10px}
+.bstat .bsh{display:flex;gap:10px;align-items:center;margin-bottom:8px}.bstat .bsh .btn{margin-inline-start:auto}
+.bsl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px;max-height:340px;overflow:auto}
+.bsl button{font:inherit;text-align:start;display:flex;flex-direction:column;gap:2px;background:var(--chip);border:0;border-inline-start:4px solid var(--c);border-radius:8px;padding:6px 9px;cursor:pointer;color:var(--fg)}
+.bsl button span{font-size:12px;color:var(--muted)}.bsl button:hover{outline:2px solid var(--c)}
+.ich.hit,.btab tr.hit td{outline:3px solid var(--sun);outline-offset:-1px;background:#fff7e6}
+.thb{font:inherit;font-weight:700;color:inherit;background:transparent;border:0;border-radius:6px;padding:3px 4px;cursor:pointer;white-space:nowrap}
+.thb:hover,.thb.on{background:rgba(255,255,255,.15);color:#fff}.thb.on{text-decoration:underline}
+#bTable{position:relative}
+.bmenu{position:absolute;z-index:8;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:6px;min-width:190px;max-height:320px;overflow:auto;display:flex;flex-direction:column}
+.bmenu>b{font-size:12px;color:var(--muted);padding:2px 6px}.bmenu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+.bmenu button{font:inherit;font-size:13px;text-align:start;background:none;border:0;border-radius:6px;padding:6px 8px;cursor:pointer;color:var(--fg);display:flex;justify-content:space-between;gap:8px}
+.bmenu button:hover{background:var(--chip)}.bmenu button[aria-pressed="true"]{background:var(--okS);color:var(--ok);font-weight:700}
+.stype{font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;white-space:nowrap}.stype.home{background:#e0f2fe;color:#075985}.stype.com{background:#fef3c7;color:#92400e}
 .btab{width:100%;border-collapse:separate;border-spacing:0 4px;margin-top:10px;font-size:13px}
 .btab th{color:var(--on-bg,#cbd5e1);font-weight:700;text-align:start;padding:2px 6px;white-space:nowrap}
 .btab td{background:var(--surface);color:var(--fg);padding:6px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -337,6 +371,6 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
 <script defer src="backend.js?v=1b0f363c59"></script>
-<script defer src="app.js?v=ea07185d60"></script>
+<script defer src="app.js?v=36725b0fde"></script>
 </body>
 </html>

@@ -174,11 +174,12 @@ function renderAlerts(){
   const A=[];
   rows.filter(r=>r.contactReqAt&&!telHref(r.phone)).sort((a,b)=>b.contactReqAt-a.contactReqAt).forEach(r=>A.push({c:"var(--bad)",t:`${r.contactReqByName||"השטח"} מבקש פרטי קשר – ${r.name}`,s:`${r.address||""} · חסר מספר נייד של הלקוח · התבקש ${fmtD(r.contactReqAt)}${telFindNote(r)}`,b:`${W()?`${telFindBtn(r)}<input class="telin" id="tel_${esc(r.id)}" type="tel" dir="ltr" inputmode="tel" placeholder="05X-XXXXXXX" aria-label="מספר נייד של ${esc(r.name)}" value="${esc(telDraft[r.id]||"")}"><button class="btn sm primary" type="button" data-telsave="${esc(r.id)}">שמירת המספר</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   rows.filter(doneAt).sort((a,b)=>doneAt(b)-doneAt(a)).forEach(r=>{const p=priState(r);if(p.k==="ok")return;A.push({c:p.k==="none"||p.k==="err"?"var(--bad)":p.k==="wait"?"var(--g2)":"var(--ok)",t:`${p.t} – ${r.name}`,s:p.s,b:`${priBtn(r,p)}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
-  rows.filter(r=>stage(r)==="ready").sort((a,b)=>isReady(b)-isReady(a)).forEach(r=>{const m=readyMissing(r),ok=!m.length;
+  rows.filter(r=>stage(r)==="ready"&&!isReady(r)).forEach(r=>{const m=readyMissing(r),ok=!m.length;
     A.push({c:ok?"var(--ok)":"var(--g3)",lamp:ok,t:ok?`מוכן להעברה לקבלן – ${r.name}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}`:pvPending(r)?`נדרשת בחירת אישור PV – ${r.name}`:(isUpg(r)?`הזמנת שדרוג – ${r.name}`:`PV מאושר – ${r.name}`),s:ok?`${r.address||""} · כל השדות והחומרים בתיק. ההעברה לקבלן ידנית – רק אנה או נדב`:`${r.address||""} · חסר להעברה לקבלן: ${m.join(", ")}`,mid:(ok?whenBtns(r):"")+oldStepsHtml(r,W(),true),b:`${ok?`<button class="btn sm primary" type="button" data-send="${esc(r.id)}" ${W()?"":"disabled"}>העברה לקבלן</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   {const un=inbox.filter(i=>!i.matched&&!i.dismissed&&!i.assignedTo);if(un.length)A.push({c:"var(--g4)",t:`${un.length} הזמנות PV בלי תיק ובלי מודד`,s:"מקבוצת Pv – לבחור למי לשלוח מדידה, לשייך לתיק או לפתוח תיק",b:`<button class="btn sm blue" type="button" data-goinbox>לרשימה</button>`});}
   rows.forEach(r=>{const L=curLay(r);if(L&&L.status==="approved"&&!r.execDate&&!doneAt(r))A.push({c:"var(--g5)",mid:oldStepsHtml(r,W(),true),t:`הצבה אושרה – ${r.name}`,s:`גרסה ${lays(r).length} אושרה ${fmtD(L.approvedAt)} · לקבוע תאריך כניסה לביצוע`,b:`<button class="btn sm" type="button" data-open="${esc(r.id)}">קביעת תאריך</button>`});});
   rows.filter(looksUpg).forEach(r=>A.push({c:"var(--g4)",t:`האם זו הזמנת שדרוג? – ${r.name}`,s:`${r.address||""} · בשדרוג לא נדרשים PV ומספר מונה`,b:W()?`<button class="btn sm primary" type="button" data-upg="upgrade" data-cid="${esc(r.id)}">כן, שדרוג</button><button class="btn sm" type="button" data-upg="new" data-cid="${esc(r.id)}">לא, התקנה חדשה</button>`:""}));
+  {const cq=notifs.filter(n=>n.to==="natali"&&!n.sentAt);if(cq.length)A.push({c:"var(--g6)",t:`${cq.length} אישורי קונסטרוקטור לנטלי ממתינים`,s:"שליחת המיילים מושהית עד אישור נדב",b:""});}
   const out=notifs.filter(n=>n.to==="amit"&&!n.sentAt);
   if(out.length)A.push({c:"var(--g6)",t:`${out.length} עדכונים לעמית ממתינים`,s:"שליחת המיילים מושהית עד אישור נדב",b:""});
   $("alertSum").textContent=A.length?A.length+" פריטים":"";
@@ -186,7 +187,49 @@ function renderAlerts(){
   const AV=alertsOpen?A:A.slice(0,ALERT_MIN);
   $("alerts").innerHTML=A.length?AV.map(a=>`<div class="alert" style="--c:${a.c}"><div class="t"><b>${a.lamp?LAMP:""}${esc(a.t)}</b><span>${esc(a.s)}</span></div>${a.mid?`<div class="amid">${a.mid}</div>`:""}${a.b}</div>`).join("")+(!alertsOpen&&A.length>ALERT_MIN?`<button class="btn sm" type="button" data-alertmore style="justify-self:start">ועוד ${A.length-ALERT_MIN} פריטים – הצגת הכל</button>`:""):`<div class="empty">אין כרגע פריטים שדורשים טיפול.</div>`;
 }
+/* ---------- office: מוכן למסירה – בחירה מרובה והעברה מרוכזת לקבלן ---------- */
+const readySel=new Set(),inboxSel=new Set();
+const WHEN_ERR="לא סומן מועד התקנה (מידית / עתידית)";
+function renderReady(){
+  {const a=document.activeElement;if(a&&a.id==="rCon")return;}
+  const R=rows.filter(isReady).sort((a,b)=>(+b.order||0)-(+a.order||0)),w=W();
+  [...readySel].forEach(id=>{if(!R.some(r=>r.id===id))readySel.delete(id);});
+  $("readySum").textContent=R.length?R.length+" תיקים":"";
+  const n=readySel.size,cs=[...new Set(String(settings.contractors||"").split(",").map(x=>x.trim()).filter(Boolean))];
+  $("readyBar").hidden=!R.length||!w;
+  $("readyBar").innerHTML=`<label class="ck"><input type="checkbox" data-rsall ${R.length&&n===R.length?"checked":""}> בחירת הכל</label><span class="hint">${n?n+" נבחרו":"לסמן תיקים להעברה"}</span><label class="f inl">קבלן<input id="rCon" list="rConL" placeholder="${esc(cs.join(", ")||"שם הקבלן")}" value="${esc(rConDraft)}"></label><datalist id="rConL">${cs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><button class="btn sm primary" type="button" data-rsend ${n?"":"disabled"}>העברה לקבלן${n?" ("+n+")":""}</button>`;
+  $("readyList").innerHTML=R.length?R.map(r=>`<div class="alert rdyrow ${readySel.has(r.id)?"sel":""}" style="--c:var(--ok)">${w?`<input type="checkbox" class="rck" data-rsel="${esc(r.id)}" ${readySel.has(r.id)?"checked":""} aria-label="בחירת ${esc(r.name)}">`:""}<div class="t"><b>${LAMP}${esc(r.name)}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}</b><span>${esc(r.address||"")}${r.soNumber?" · "+esc(r.soNumber):""}${r.contractor?" · קבלן: "+esc(r.contractor):""}${r.installWhen?"":` · <b style="color:var(--bad);display:inline">${WHEN_ERR}</b>`}</span></div><div class="amid">${whenBtns(r)}${oldStepsHtml(r,w,true)}</div><button class="btn sm" type="button" data-send="${esc(r.id)}" ${w?"":"disabled"}>העברה לקבלן</button><button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button></div>`).join(""):`<div class="empty">אין כרגע תיקים מוכנים למסירה.</div>`;
+}
+let rConDraft="";document.addEventListener("input",e=>{if(e.target.id==="rCon")rConDraft=e.target.value;});
+async function sendReady(ids,con){
+  const nm=await myName(),ok=[],bad=[],ops=[];
+  for(const id of ids){const r=rows.find(x=>x.id===id);if(!r)continue;
+    if(!r.installWhen){bad.push(r);continue;}
+    ok.push(r);ops.push({op:"update",path:"clients/"+id,data:{sentToContractorAt:now(),sentToContractorBy:me&&me.id||null,sentToContractorByName:nm,contractor:con||r.contractor||"",updatedAt:now()}});}
+  let fail=false;for(let i=0;i<ops.length;i+=50){try{await db.batch(ops.slice(i,i+50));}catch(_){fail=true;}}
+  ok.forEach(r=>readySel.delete(r.id));
+  mini(`<div class="shead"><h2>העברה לקבלן</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
+    ${fail?`<p style="color:var(--bad)"><b>השמירה נכשלה</b> – בדקו את החיבור ונסו שוב.</p>`:ok.length?`<p style="color:var(--ok)"><b>הועברו ${ok.length}:</b> ${esc(ok.map(r=>r.name).join(", "))}${con?" · קבלן "+esc(con):""}</p>`:""}
+    ${bad.length?`<p style="color:var(--bad)"><b>לא הועברו ${bad.length} – ${WHEN_ERR}:</b></p><ul>${bad.map(r=>`<li>${esc(r.name)} <button class="btn sm" type="button" data-open="${esc(r.id)}" data-closemini>תיק</button></li>`).join("")}</ul><p class="hint">לסמן "התקנה מידית" או "התקנה עתידית" ולהעביר שוב.</p>`:""}
+    <p class="hint">הסימון רק מתעד שהתיק הועבר. האפליקציה לא שולחת לקבלן כלום.</p>`,bad.length?"var(--bad)":"var(--ok)");
+  await HZ.pull().catch(()=>{});
+}
 /* ---------- office: PV orders without a file (קבוצת Pv) ---------- */
+// "שייך אוטומטית לפריוריטי": הבקשה נרשמת בהזמנה (priLookupAt). הסנכרון מחפש את ההזמנה בפריוריטי, ממלא so,
+// פותח תיק (כמו "פתיחת תיק") ומשלים ממנו את הנתונים; תיק שכל הנתונים בו עובר לבד ל"מוכן למסירה".
+// תשובה: priLookupDoneAt, ו-priLookupError כשלא נמצאה הזמנה ודאית
+const priLookWait=i=>!!i.priLookupAt&&!(i.priLookupDoneAt>=i.priLookupAt);
+const priLookTag=i=>priLookWait(i)?`<span class="tag">⏳ ממתין לשיוך בפריוריטי (${fmtD(i.priLookupAt)}) · בסבב הקרוב</span>`:i.priLookupDoneAt&&i.priLookupError?`<span class="tag miss">פריוריטי: ${esc(i.priLookupError)} (${fmtD(i.priLookupDoneAt)})</span>`:"";
+async function autoPri(ids){
+  const sel=ids.map(id=>inbox.find(x=>x.id===id)).filter(Boolean),has=sel.filter(i=>i.so),wait=sel.filter(i=>!i.so&&priLookWait(i)),go=sel.filter(i=>!i.so&&!priLookWait(i));
+  let fail=false;const ops=go.map(i=>({op:"update",path:"pvInbox/"+i.id,data:{priLookupAt:now(),priLookupBy:me&&me.id||null,autoFile:true}}));
+  for(let k=0;k<ops.length;k+=50){try{await db.batch(ops.slice(k,k+50));}catch(_){fail=true;}}
+  if(!fail)go.forEach(i=>inboxSel.delete(i.id));has.forEach(i=>inboxSel.delete(i.id));
+  mini(`<div class="shead"><h2>שיוך אוטומטי לפריוריטי</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
+    ${has.length?`<p style="color:var(--g3)"><b>${has.length>1?"הזמנות כבר משויכות":"ההזמנה כבר משויכת"} – לא נדרש:</b> ${esc(has.map(i=>(i.name||"")+" ("+i.so+")").join(", "))}</p>`:""}
+    ${wait.length?`<p class="hint"><b>כבר ממתינות לשיוך:</b> ${esc(wait.map(i=>i.name).join(", "))}</p>`:""}
+    ${fail?`<p style="color:var(--bad)"><b>השמירה נכשלה</b> – בדקו את החיבור ונסו שוב.</p>`:go.length?`<p style="color:var(--ok)"><b>${go.length} נשלחו לשיוך:</b> ${esc(go.map(i=>i.name).join(", "))}</p><p class="hint">החיפוש בפריוריטי מתבצע בסבב הסנכרון הקרוב (8:39, 13:39, 19:39 בימים א׳–ה׳). כשתימצא הזמנה ודאית ייפתח לה תיק עם מספר ההזמנה, והנתונים יושלמו מפריוריטי. תיק שכל הנתונים בו קיימים יופיע ב"מוכן למסירה".</p>`:""}`,"var(--g4)");
+}
 let itab="new";
 const measurers=()=>String(settings.measurers||"חגי").split(",").map(x=>x.trim()).filter(Boolean).map(x=>{const [n,ph]=x.split(":").map(y=>(y||"").trim());return{name:n,phone:ph||""};});
 let waOther={};
@@ -197,12 +240,15 @@ function renderInbox(){
   const all=inbox.filter(i=>!i.matched&&!i.dismissed).sort((a,b)=>(b.date||b.at||0)-(a.date||a.at||0));
   const iw=qWords(),vis=iw.length?all.filter(i=>hasAll(hayInbox(i),iw)):all.filter(i=>itab==="sent"?!!i.assignedTo:!i.assignedTo);
   $("inboxSum").textContent=all.length?`${all.filter(i=>!i.assignedTo).length} ממתינות · ${all.filter(i=>i.assignedTo).length} נשלחו`:"";
+  [...inboxSel].forEach(id=>{if(!all.some(i=>i.id===id))inboxSel.delete(id);});
+  {const n=inboxSel.size,vn=vis.filter(i=>inboxSel.has(i.id)).length;$("inboxBar").hidden=!vis.length||!W();
+   $("inboxBar").innerHTML=`<label class="ck"><input type="checkbox" data-isall ${vis.length&&vn===vis.length?"checked":""}> בחירת הכל ברשימה</label><span class="hint">${n?n+" נבחרו":"לסמן הזמנות לשיוך"}</span><button class="btn sm blue" type="button" data-autopri ${n?"":"disabled"}>שייך אוטומטית לפריוריטי${n?" ("+n+")":""}</button>`;}
   document.querySelectorAll("[data-itab]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.itab===itab));
   const M=measurers(),w=W();
   $("inboxList").innerHTML=vis.length?vis.map(i=>{
     const who=M.find(m=>m.name===i.assignedTo),ph=waPhone(i.assignedPhone||(who&&who.phone));
     const wa=ph?waUrl(ph,waMsg(i)):"";const oth=waOther[i.id]||(i.assignedTo&&!who);
-    return `<div class="alert" id="ib_${esc(i.id)}" style="--c:${i.assignedTo?"var(--g6)":"var(--g4)"}"><div class="t"><b>${esc(i.name||"ללא שם")}${i.address?" · "+esc(i.address):""}</b><span>${i.ref?"PV "+esc(i.ref)+" · ":""}${i.ac?esc(i.ac)+" AC · ":""}${i.phone?(telHref(i.phone)?`<a href="${telHref(i.phone)}" dir="ltr">${esc(i.phone)}</a>`:esc(i.phone))+" · ":""}${fmtD(i.date||i.at)}${i.assignedTo?` · נשלח למדידה אצל ${esc(i.assignedTo)} ${fmtD(i.assignedAt)}${i.waAt?" · וואטסאפ נפתח "+fmtD(i.waAt):""}`:""}</span></div>
+    return `<div class="alert ${inboxSel.has(i.id)?"sel":""}" id="ib_${esc(i.id)}" style="--c:${i.assignedTo?"var(--g6)":"var(--g4)"}">${w?`<input type="checkbox" class="rck" data-isel="${esc(i.id)}" ${inboxSel.has(i.id)?"checked":""} aria-label="בחירת ${esc(i.name||"")}">`:""}<div class="t"><b>${esc(i.name||"ללא שם")}${i.address?" · "+esc(i.address):""}</b><span>${i.ref?"PV "+esc(i.ref)+" · ":""}${i.ac?esc(i.ac)+" AC · ":""}${i.phone?(telHref(i.phone)?`<a href="${telHref(i.phone)}" dir="ltr">${esc(i.phone)}</a>`:esc(i.phone))+" · ":""}${fmtD(i.date||i.at)}${i.assignedTo?` · נשלח למדידה אצל ${esc(i.assignedTo)} ${fmtD(i.assignedAt)}${i.waAt?" · וואטסאפ נפתח "+fmtD(i.waAt):""}`:""}</span>${i.so||priLookTag(i)?`<span class="itags">${i.so?`<span class="tag ok">פריוריטי: ${esc(i.so)}</span>`:""}${priLookTag(i)}</span>`:""}</div>
       <div class="ibx">${w?`<select data-assignto="${esc(i.id)}" aria-label="למי נשלח לבצע מדידה"><option value="">למי לשלוח מדידה?</option>${M.map(m=>`<option ${m.name===i.assignedTo?"selected":""}>${esc(m.name)}</option>`).join("")}<option value="__other" ${oth?"selected":""}>✎ נייד אחר…</option></select>${oth?`<input type="tel" dir="ltr" inputmode="tel" id="wn_${esc(i.id)}" placeholder="מספר נייד 05X" value="${esc(i.assignedTo&&!who?(i.assignedPhone||""):"")}" style="width:9.5em"><input id="wnn_${esc(i.id)}" placeholder="שם (לא חובה)" value="${esc(i.assignedTo&&!who&&!/\d/.test(i.assignedTo)?i.assignedTo:"")}" style="width:8em"><button class="btn sm" type="button" data-waset="${esc(i.id)}">שמירה</button>`:""}`:""}
       ${wa?`<a class="btn sm ok" href="${esc(wa)}" target="_blank" rel="noopener" data-wa="${esc(i.id)}">וואטסאפ ל${esc(i.assignedTo)}</a>`:(i.assignedTo&&w?`<span class="hint">אין טלפון ל${esc(i.assignedTo)} – להוסיף בהגדרות</span>`:"")}
       ${i.file&&i.file.id?`<button class="btn sm" type="button" ${bidAttr(i.file,"אישור PV")}>צפייה באישור</button>`:""}${w?`<button class="btn sm blue" type="button" data-newfile="${esc(i.id)}">פתיחת תיק</button><button class="btn sm" type="button" data-match="${esc(i.id)}">שיוך לתיק קיים</button><button class="btn sm" type="button" data-dismiss="${esc(i.id)}" title="לא רלוונטי להצבות">הסתרה</button>`:""}</div></div>`;}).join(""):`<div class="empty">${iw.length?"אין הזמנת PV שמתאימה לחיפוש.":itab==="sent"?"אין הזמנות שנשלחו למדידה.":"אין הזמנות PV ממתינות."}</div>`;
@@ -226,12 +272,42 @@ let installs=[],bMonth=null;
 const ym=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
 const MONTHS=["ינואר","פברואר","מרץ","אפריל","מאי","יוני","יולי","אוגוסט","ספטמבר","אוקטובר","נובמבר","דצמבר"];
 const inMonth=(i,m)=>(i.date&&i.date.slice(0,7)===m)||(!i.date&&i.month===m);
+// סוג אתר: מה שנבחר בהתקנה, ואם לא נבחר – לפי סוג הגג בתיק המקושר
+const SITE=["ביתי","מסחרי"];
+// לפי הספק DC: עד 25 קו״ט ביתי, מעל – מסחרי (מהתיק המקושר, ואם אין – מההספק המוערך בלוח)
+const SITE_KW=25;
+const siteOf=i=>{if(i.siteType)return{v:i.siteType,auto:false};const r=i.clientId&&rows.find(x=>x.id===i.clientId),k=parseFloat(r&&r.dcKw)||parseFloat(i.kw);return k>0?{v:k<=SITE_KW?"ביתי":"מסחרי",auto:true}:{v:"",auto:false};};
+const BCOLS=[["name","שם לקוח"],["date","תאריך"],["site","ביתי / מסחרי"],["kw","הספק מוערך"],["panel","סוג פאנל"],["inverter","סוג ממיר"],["installer","מתקין"],["status","סטטוס"],["opsNotes","הערות תפעול"],["payStatus","סטטוס גבייה"]];
+const BCOL_L=Object.fromEntries(BCOLS);
+const bVal=(i,k)=>k==="site"?siteOf(i).v:k==="status"?(ISC[i.status]||ISC.planned).l:k==="date"?(i.date?fmtIso(i.date):""):String(i[k]??"").trim();
+let bStat=null,bSort={k:null,dir:1},bFilt={},bMenuK=null;
+function bFiltered(list){let a=list.filter(i=>Object.entries(bFilt).every(([k,v])=>v==null||bVal(i,k)===v));
+  if(bSort.k){const k=bSort.k,num=k==="kw";a=a.slice().sort((x,y)=>{const p=k==="date"?(x.date||"9999"):bVal(x,k),q=k==="date"?(y.date||"9999"):bVal(y,k);return bSort.dir*(num?(parseFloat(p)||0)-(parseFloat(q)||0):String(p).localeCompare(String(q),"he"));});}
+  return a;}
+function showBMenu(k,btn){const m=$("bMenu");if(!m)return;if(bMenuK===k&&!m.hidden){m.hidden=true;bMenuK=null;return;}bMenuK=k;
+  const list=installs.filter(i=>inMonth(i,ym(bMonth))),vals=[...new Set(list.map(i=>bVal(i,k)))].sort((a,b)=>a.localeCompare(b,"he"));
+  m.innerHTML=`<b>${esc(BCOL_L[k])}</b><button type="button" data-bsort="1" data-k="${k}">▲ מיון עולה</button><button type="button" data-bsort="-1" data-k="${k}">▼ מיון יורד</button><hr>${vals.map(v=>`<button type="button" data-bfilt="${esc(v)}" data-k="${k}" aria-pressed="${bFilt[k]===v}">${esc(v||"(ריק)")} <span class="hint">${list.filter(i=>bVal(i,k)===v).length}</span></button>`).join("")}${bFilt[k]!=null?`<hr><button type="button" data-bfilt="__all" data-k="${k}">הצגת הכל</button>`:""}`;
+  const wr=m.parentNode.getBoundingClientRect(),b=btn.getBoundingClientRect();m.style.top=(b.bottom-wr.top+4)+"px";m.style.insetInlineStart=Math.max(0,wr.right-b.right)+"px";m.hidden=false;}
+// לחיצה על סטטוס באינדקס: כל ההתקנות בסטטוס הזה, מכל החודשים, עם קפיצה להתקנה
+function renderBStat(execRows){const box=$("bStatList");if(!box)return;if(!bStat){box.hidden=true;box.innerHTML="";return;}
+  const ex=bStat==="exec",st=ex?{l:"כניסה לביצוע מתיק",c:"#0e7490"}:ISC[bStat];
+  const it=ex?execRows.map(r=>({id:r.id,name:r.name,date:r.execDate,who:r.contractor,kw:r.acKw,ex:1})):installs.filter(i=>(i.status||"planned")===bStat).map(i=>({id:i.id,name:i.name,date:i.date,month:i.month,who:i.installer,kw:i.kw,site:siteOf(i).v}));
+  it.sort((a,b)=>(a.date||a.month||"9999").localeCompare(b.date||b.month||"9999"));
+  box.style.setProperty("--c",st.c);box.hidden=false;
+  box.innerHTML=`<div class="bsh"><b>${esc(st.l)}</b><span class="hint">${it.length} ${ex?"תיקים":"התקנות"} · לחיצה קופצת להתקנה בלוח</span><button class="btn sm" type="button" data-bstat="${bStat}" aria-label="סגירה">✕</button></div>${it.length?`<div class="bsl">${it.map(x=>`<button type="button" data-bjump="${esc(x.id)}" data-ex="${x.ex?1:""}"><b>${esc(x.name||"ללא שם")}</b><span>${x.date?fmtIso(x.date)+"."+x.date.slice(2,4):x.month?"חודש "+esc(x.month.slice(5)+"/"+x.month.slice(2,4))+" · ללא תאריך":"לא שובץ"}${x.who?" · "+esc(x.who):""}${x.kw?" · "+esc(x.kw)+" קו״ט":""}${x.site?" · "+esc(x.site):""}</span></button>`).join("")}</div>`:'<p class="hint">אין התקנות בסטטוס הזה.</p>'}`;}
+function bJump(id,ex){const i=ex?null:installs.find(x=>x.id===id),r=ex?rows.find(x=>x.id===id):null,d=(i&&(i.date||i.month))||(r&&r.execDate)||"";
+  if(d){const [y,m]=d.split("-");bMonth=new Date(+y,+m-1,1);}bFilt={};renderBoard();
+  const els=[...document.querySelectorAll(ex?`#bCal [data-open="${CSS.escape(id)}"]`:`#bCal [data-inst="${CSS.escape(id)}"],#bt_${CSS.escape(id)}`)];
+  if(!els.length){if(i)showInstall(id);else if(r)openFile(id);return;}
+  els[els.length-1].scrollIntoView({behavior:"smooth",block:"center"});els.forEach(e=>{e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),3500);});}
 function renderBoard(){
   if(!bMonth){const d=new Date();bMonth=new Date(d.getFullYear(),d.getMonth(),1);}
   const m=ym(bMonth),t=iso(new Date());
   $("bLbl").textContent=MONTHS[bMonth.getMonth()]+" "+bMonth.getFullYear();
   $("bAdd").hidden=!W();
-  $("bLegend").innerHTML=IST.map(([k,l,c])=>`<span style="--c:${c}">${l}</span>`).join("")+`<span style="--c:var(--g6);border-inline-start-style:dashed">כניסה לביצוע מתיק</span>`;
+  const execRows=rows.filter(r=>r.execDate&&!installs.some(i=>i.clientId===r.id&&i.date===r.execDate));
+  $("bLegend").innerHTML=IST.map(([k,l,c])=>`<button type="button" class="lg" data-bstat="${k}" style="--c:${c}" aria-pressed="${bStat===k}"><span>${l}</span><b>${installs.filter(i=>(i.status||"planned")===k).length}</b></button>`).join("")+`<button type="button" class="lg exec" data-bstat="exec" style="--c:#0e7490" aria-pressed="${bStat==="exec"}"><span>כניסה לביצוע מתיק</span><b>${execRows.length}</b></button>`;
+  renderBStat(execRows);
   const first=new Date(bMonth),start=new Date(first);start.setDate(1-first.getDay());
   const last=new Date(bMonth.getFullYear(),bMonth.getMonth()+1,0),end=new Date(last);end.setDate(last.getDate()+(6-last.getDay()));
   const cells=[];for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1))cells.push(new Date(d));
@@ -245,7 +321,8 @@ function renderBoard(){
     return `<div class="mday ${out?"out":""} ${k===t?"today":""} ${html?"":"empty"}"><div class="dh"><span>${d.getDate()}${d.getDate()===1||out?"."+(d.getMonth()+1):""}</span>${w&&!out?`<button type="button" data-instadd="${k}" title="הוספת התקנה ל-${d.getDate()}.${d.getMonth()+1}" aria-label="הוספת התקנה">+</button>`:""}</div>${html}</div>`;}).join("");
   const list=installs.filter(i=>inMonth(i,m)).sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||(a.order||0)-(b.order||0));
   const kw=list.reduce((s,i)=>s+(parseFloat(i.kw)||0),0);
-  $("bTable").innerHTML=list.length?`<div class="bwrap"><table class="btab"><thead><tr><th>שם לקוח</th><th>תאריך</th><th>הספק מוערך</th><th>סוג פאנל</th><th>סוג ממיר</th><th>מתקין</th><th>סטטוס</th><th>הערות תפעול</th><th>סטטוס גבייה</th></tr></thead><tbody>${list.map(i=>{const st=ISC[i.status]||ISC.planned;return `<tr data-inst="${esc(i.id)}" style="--c:${st.c}"><td><b>${esc(i.name)}</b>${i.clientId?' <span class="hint">· תיק</span>':""}</td><td>${i.date?fmtIso(i.date):'<span class="hint">לא שובץ</span>'}</td><td>${esc(i.kw||"")}</td><td>${esc(i.panel||"")}</td><td>${esc(i.inverter||"")}</td><td>${esc(i.installer||"")}</td><td style="color:${st.c};font-weight:700">${esc(st.l)}</td><td>${esc(i.opsNotes||"")}${i.opsNotes?` <span class="hint">(${fmtD(i.opsNotesAt||i.createdAt)})</span>${i.priNotesSyncedAt&&i.priNotesSynced===i.opsNotes?` <span class="hint" title="הועבר להערות רישוי בפריוריטי">✓ פריוריטי</span>`:""}`:""}</td><td>${esc(i.payStatus||"")}</td></tr>`;}).join("")}</tbody></table></div><p class="hint">${list.length} התקנות בחודש · סה״כ הספק מוערך ${Math.round(kw*10)/10} קו״ט</p>`:`<div class="empty">אין התקנות בחודש הזה.${w?" אפשר להוסיף עם הכפתור + ליד היום או \"+ התקנה\".":""}</div>`;
+  const fl=bFiltered(list),kw2=fl.reduce((s,i)=>s+(parseFloat(i.kw)||0),0),fk=Object.keys(bFilt).filter(k=>bFilt[k]!=null);
+  $("bTable").innerHTML=list.length?`<div class="bwrap"><table class="btab"><thead><tr>${BCOLS.map(([k,l])=>`<th><button type="button" class="thb ${bFilt[k]!=null?"on":""}" data-bcol="${k}" aria-haspopup="menu" title="מיון וסינון לפי ${l}">${l} <span aria-hidden="true">${bSort.k===k?(bSort.dir>0?"▲":"▼"):bFilt[k]!=null?"⏷":"⌄"}</span></button></th>`).join("")}</tr></thead><tbody>${fl.map(i=>{const st=ISC[i.status]||ISC.planned,stp=siteOf(i);return `<tr data-inst="${esc(i.id)}" id="bt_${esc(i.id)}" style="--c:${st.c}"><td><b>${esc(i.name)}</b>${i.clientId?' <span class="hint">· תיק</span>':""}</td><td>${i.date?fmtIso(i.date):'<span class="hint">לא שובץ</span>'}</td><td>${stp.v?`<span class="stype ${stp.v==="מסחרי"?"com":"home"}">${esc(stp.v)}</span>${stp.auto?' <span class="hint">(לפי DC)</span>':""}`:'<span class="hint">—</span>'}</td><td>${esc(i.kw||"")}</td><td>${esc(i.panel||"")}</td><td>${esc(i.inverter||"")}</td><td>${esc(i.installer||"")}</td><td style="color:${st.c};font-weight:700">${esc(st.l)}</td><td>${esc(i.opsNotes||"")}${i.opsNotes?` <span class="hint">(${fmtD(i.opsNotesAt||i.createdAt)})</span>${i.priNotesSyncedAt&&i.priNotesSynced===i.opsNotes?` <span class="hint" title="הועבר להערות רישוי בפריוריטי">✓ פריוריטי</span>`:""}`:""}</td><td>${esc(i.payStatus||"")}</td></tr>`;}).join("")||`<tr><td colspan="${BCOLS.length}" style="text-align:center">אין התקנות שמתאימות לסינון</td></tr>`}</tbody></table></div><div class="bmenu" id="bMenu" hidden role="menu"></div><p class="hint">${fk.length?`מוצגות ${fl.length} מתוך ${list.length} · מסונן לפי ${fk.map(k=>`${BCOL_L[k]}: ${esc(bFilt[k]||"ריק")}`).join(", ")} <button class="btn sm" type="button" data-bfclear>ניקוי סינון</button> · `:""}${list.length} התקנות בחודש · סה״כ הספק מוערך ${Math.round((fk.length?kw2:kw)*10)/10} קו״ט${fk.length?" (מהמוצגות)":""}</p>`:`<div class="empty">אין התקנות בחודש הזה.${w?" אפשר להוסיף עם הכפתור + ליד היום או \"+ התקנה\".":""}</div>`;
 }
 function showInstall(id,pre){
   const i=id?installs.find(x=>x.id===id):{status:"planned",...(pre||{})};if(!i)return;
@@ -259,6 +336,7 @@ function showInstall(id,pre){
     <label class="f">הספק מוערך (קו״ט)<input id="iKw" inputmode="decimal" value="${esc(i.kw||"")}" ${ro}></label>
     <label class="f">סוג פאנל<input id="iPanel" value="${esc(i.panel||"")}" ${ro}></label>
     <label class="f">סוג ממיר<input id="iInv" value="${esc(i.inverter||"")}" ${ro}></label>
+    <label class="f">ביתי / מסחרי<select id="iSite" ${w?"":"disabled"}><option value="">${(()=>{const a=siteOf({...i,siteType:""}).v;return a?"אוטומטי לפי DC – "+a:"לא נקבע";})()}</option>${SITE.map(x=>`<option ${x===i.siteType?"selected":""}>${x}</option>`).join("")}</select></label>
     <label class="f">מתקין<input id="iInst" value="${esc(i.installer||"")}" list="iInstL" ${ro}></label>
     <label class="f">סטטוס<select id="iStatus" ${w?"":"disabled"}>${IST.map(([k,l])=>`<option value="${k}" ${k===(i.status||"planned")?"selected":""}>${l}</option>`).join("")}</select></label>
     <label class="f">חודש (אם אין עדיין תאריך)<input id="iMonth" type="month" value="${esc(i.month||(i.date||"").slice(0,7)||ym(bMonth||new Date()))}" ${ro}></label>
@@ -275,7 +353,7 @@ async function saveInstall(id){
   let clientId=v("iClient");const name=v("iName");
   if(!name){$("iName").focus();return;}
   if(!clientId){const r=rows.find(r=>norm(r.name)===norm(name));if(r)clientId=r.id;}
-  const date=v("iDate"),d={name,date,month:date?date.slice(0,7):v("iMonth"),kw:v("iKw"),panel:v("iPanel"),inverter:v("iInv"),installer:v("iInst"),status:v("iStatus")||"planned",opsNotes:v("iOps"),payStatus:v("iPay"),clientId:clientId||null,updatedAt:now(),updatedBy:me&&me.id||null};
+  const date=v("iDate"),d={name,date,month:date?date.slice(0,7):v("iMonth"),kw:v("iKw"),panel:v("iPanel"),inverter:v("iInv"),installer:v("iInst"),status:v("iStatus")||"planned",siteType:v("iSite")||null,opsNotes:v("iOps"),payStatus:v("iPay"),clientId:clientId||null,updatedAt:now(),updatedBy:me&&me.id||null};
   {const old=id?installs.find(x=>x.id===id):null;if(!old||(old.opsNotes||"")!==d.opsNotes)d.opsNotesAt=d.opsNotes?now():null;}
   try{if(id)await db.collection("installs").doc(id).update(d);else await db.collection("installs").add({...d,createdAt:now(),createdBy:me&&me.id||null});
     if(clientId&&date){const r=rows.find(x=>x.id===clientId);if(r&&r.execDate!==date)await patch(clientId,{execDate:date,...(d.installer&&!r.contractor?{contractor:d.installer}:{})});}
@@ -345,7 +423,7 @@ function renderList(){
 // news from the server is drawn once, and never between press and release (the press would be lost)
 let soon=false,press=0;addEventListener("pointerdown",()=>{press=Date.now();},true);for(const ev of["pointerup","pointercancel"])addEventListener(ev,()=>setTimeout(()=>{press=0;},30),true);
 const drawSoon=()=>{if(press&&Date.now()-press<1500){setTimeout(drawSoon,60);return;}soon=false;if(role)renderAll();},renderSoon=()=>{if(soon)return;soon=true;queueMicrotask(drawSoon);};
-function renderAll(){renderPanelSwitch();renderPipe();if(isOffice()){renderAlerts();renderInbox();renderCal();renderBoard();}renderList();if(openId&&!sheetFocused())renderFile();}
+function renderAll(){renderPanelSwitch();renderPipe();if(isOffice()){renderReady();renderAlerts();renderInbox();renderCal();renderBoard();}renderList();if(openId&&!sheetFocused())renderFile();}
 const sheetFocused=()=>{const a=document.activeElement;return a&&$("fileSheet").contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName);};
 
 /* ---------- file (תיק) ---------- */
@@ -418,6 +496,7 @@ function renderFile(){
     :`${A.text?`<p style="margin:4px 0;white-space:pre-wrap">${esc(A.text)}</p>`:""}${A.flag?`<span class="tag ok">${esc(A.flag)}</span>`:""}<p class="hint">רק נדב יכול לשנות.</p>`}</section>`:"";})()}
   <section class="blk"><h3>פרטי לקוח ומיקום</h3><div class="grid">
     ${fld("name","שם לקוח",r,{office:1})}${fld("phone","טלפון",r,{office:1,ltr:1})}
+    ${off?fld("contactName","איש קשר (אם שונה משם הלקוח)",r,{office:1,ph:"מוצג לשטח ליד הטלפון"}):""}
     ${fld("address","כתובת",r,{office:1,full:1})}
     ${fld("roofLocation","מיקום הגג הרלוונטי",r,{full:1,area:1,ph:"איזה גג / מבנה, צד, הערות גישה",fieldEdit:1})}
     ${fld("roofGeo","נ״צ או כתובת לניווט",r,{ltr:1,ph:"31.668, 34.571",fieldEdit:1})}
@@ -445,6 +524,7 @@ function renderFile(){
   </div>
   ${off&&(r.pvCandidates||[]).filter(c=>c&&c.file).length>1?`<div class="pvpick" style="border:2px solid ${r.pvChoiceAt?"var(--ok)":"var(--g3)"};border-radius:10px;padding:8px 10px;margin:8px 0"><b>${r.pvChoiceAt?"אישור ה־PV של התיק נבחר":"נמצאו "+r.pvCandidates.length+" אישורי PV לתיק – הבחירה של אנה"}</b>${r.pvChoiceAt?`<span class="hint"> · נבחר ${esc(r.pvChoiceRef||"")} ${fmtD(r.pvChoiceAt)}${r.pvChoiceByName?" ע״י "+esc(r.pvChoiceByName):""}</span>`:""}${r.pvCandidates.map((c,i)=>!c||!c.file?"":`<div class="linkrow">${fileLink(c.file,"PV "+(c.ref||i+1),"pvCand:"+i)}${off&&w?(r.pvChoiceAt&&r.pvChoiceRef===c.ref?`<span class="tag ok">✓ הנבחר</span>`:`<button class="btn sm ${r.pvChoiceAt?"":"primary"}" type="button" data-pvpick="${i}">בחירה כאישור התיק</button>`):""}</div>`).join("")}</div>`:""}
   ${off?`<div class="linkrow">${fileLink(r.merkazFile,"טופס מרכז (מפריוריטי)","merkazFile")}${r.merkazCheckedAt&&!r.merkazFile?`<span class="hint">טופס מרכז לא נמצא בנספחי פריוריטי (נבדק ${fmtD(r.merkazCheckedAt)})</span>`:""}</div>
+  ${r.merkazFile&&r.merkazFile.id?`<div class="linkrow">${r.merkazFieldFile&&r.merkazFieldFile.id&&r.merkazFieldFile.src===r.merkazFile.id?fileLink(r.merkazFieldFile,"מה שהשטח רואה"):`<span class="hint">${mzBusy===r.id?"מכין עותק לשטח ללא מחירים…":"העותק לשטח (ללא מחירים) עוד לא הוכן"}</span>`}${w?`<button class="btn sm" type="button" data-mzmake ${mzBusy?"disabled":""}>${r.merkazFieldFile?"הכנה מחדש":"הכנת עותק לשטח"}</button>`:""}${r.merkazFieldError?`<span class="hint" style="color:var(--bad)">${esc(r.merkazFieldError)}</span>`:""}</div>`:""}
   <div class="linkrow">${fileLink(r.agreementFile,"הסכם","agreementFile")}${upBtn("ag"+r.id,r.agreementFile?"החלפת הסכם":"📎 צירוף הסכם",'data-up="agreementFile"')}</div>`:""}
   </section>
 
@@ -469,6 +549,7 @@ function renderFile(){
   <section class="blk" id="sec-entry"><h3>טופס כניסה לפרויקט <span class="chip" style="--c:${EF.submittedAt?"var(--ok)":EF.savedAt?"var(--g3)":"var(--g1)"}">${EF.submittedAt?"הוגש "+fmtD(EF.submittedAt):EF.savedAt?"טיוטה "+fmtD(EF.savedAt):"לא מולא"}</span></h3>
     <p class="hint" style="margin:0 0 8px">טופס מתקן – טרם ביצוע: בעל הנכס, פרטי מערכת וחשבון חשמל. נשמר עם לוג שינויים.</p>
     <div class="linkrow"><button class="btn sm blue" type="button" data-ef>${EF.savedAt?"פתיחת הטופס":"מילוי הטופס"}</button>${EF.savedAt?`<button class="btn sm" type="button" data-efcopy>העתקת הטופס כטקסט</button>`:""}</div>
+    ${conFile(r)?`<div class="linkrow">${fileLink(conFile(r),"אישור קונסטרוקטור")}<span class="hint">${esc(EF.constructorBy||"")}${off&&conState(r)?" · "+esc(conState(r)):""}</span></div>`:""}
     ${off?`<div id="efLogBox">${efLogHtml()}</div>`:""}
   </section>
 
@@ -535,13 +616,15 @@ const whenTag=r=>WHEN[r.installWhen]?`<span class="when" style="color:${WHEN[r.i
 const whenField=r=>doneAt(r)?whenTag(r):whenTag(r)||'<span class="tag">מועד התקנה: המשרד טרם קבע</span>';
 const whenBtns=r=>`<div class="linkrow" role="group" aria-label="מועד ההתקנה"><span class="hint">מועד התקנה (מוצג לקבלן):</span><span class="yn when2">${Object.entries(WHEN).map(([k,x])=>`<button type="button" data-when="${k}" data-cid="${esc(r.id)}" aria-pressed="${r.installWhen===k}" style="--wc:${x[1]}" ${W()?"":"disabled"}>${x[0]}</button>`).join("")}</span></div>`;
 // the contractor works by the PV approval, so it is always there. Two approvals and no choice yet: both are shown, marked as such
+// טופס מרכז לשטח: עותק כתמונה, עם הסתרת אזור "תשלום והערות" (מחיר לקילוואט, מקדמה). השטח לא מקבל את המקור
+function merkazBlock(r){return r.merkazFieldFile&&r.merkazFieldFile.id?`<div class="linkrow">${fileLink(r.merkazFieldFile,"טופס מרכז")}<span class="hint">ללא מחירים</span></div>`:"";}
 function pvBlock(r){if(isUpg(r)&&!r.pvFile)return"";const c=(r.pvCandidates||[]).filter(x=>x&&x.file);
   if(c.length>1&&!r.pvChoiceAt)return `<p class="note" style="margin:10px 0 0"><b>${c.length} אישורי PV לתיק.</b> המשרד עוד לא בחר איזה מהם קובע.</p>${c.map(x=>`<div class="linkrow">${fileLink(x.file,"PV "+(x.ref||""))}</div>`).join("")}`;
   return `<div class="linkrow">${r.pvFile?fileLink(r.pvFile,"אישור PV"):`<span class="tag">${r.pvApproved?"PV אושר, הקובץ עוד לא צורף":"אין עדיין אישור PV"}</span>`}</div>`;}
 function fieldCard(r){
   const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),L=curLay(r),c=d?"var(--ok)":siteDone(r)||L?"var(--g2)":"var(--sun)";
   const noTel=!tel&&!d;
-  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
+  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
     ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}
     ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}</div>`:""}
     <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
@@ -549,9 +632,15 @@ function fieldCard(r){
       ${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:`<button class="btn" type="button" disabled>${ICO.nav} אין כתובת</button>`}
       ${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:`<button class="btn" type="button" ${d?"disabled":`data-notelb="${esc(r.id)}"`}>${ICO.tel} אין מספר</button>`}</div></article>`;
 }
+// כתובת שנפתחת בוויז, ואיש קשר + מספר שנפתחים בחייגן – מתחת לשם הלקוח
+function contactLines(r,nav,tel){const who=r.contactName||r.name||"";
+  return `${nav?`<a class="addr cl" href="${esc(nav)}" target="_blank" rel="noopener" title="ניווט בוויז">📍 ${esc(r.address||r.roofGeo||"")}</a>`:`<div class="addr">כתובת לא צוינה</div>`}
+    ${tel?`<a class="addr cl" href="${tel}" title="חיוג ל${esc(who)}">📞 ${who?esc(who)+" · ":""}<bdi dir="ltr">${esc(r.phone)}</bdi></a>`:""}`;}
 function askPhone(id){const r=rows.find(x=>x.id===id);if(!r)return;const a=r.contactReqAt;
   mini(`<div class="shead"><h2>חסר מספר נייד של הלקוח</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""}</p>${a?`<p class="hint">הבקשה נשלחה למשרד ב-${fmtD(a)} בשעה ${new Date(a).toTimeString().slice(0,5)}. כשהמספר יתווסף, כפתור החיוג יופעל.</p>`:'<p class="hint">אפשר לבקש מהמשרד להשלים את המספר.</p>'}${W()?`<button class="btn ${a?"":"primary"} fwide" type="button" data-askphone="${esc(id)}">${a?"לבקש שוב":"בקש מהמשרד"}</button>`:""}`,"#94a3b8");}
 document.addEventListener("click",async e=>{
+  if(e.target.closest("[data-signew]")){const c=$("sigPad"),o=$("sigOld");if(o)o.remove();if(c){c.hidden=false;sigStrokes=[];sigWire();}e.target.closest("[data-signew]").textContent="ניקוי";return;}
+  const cg=e.target.closest("[data-congo]");if(cg&&W()&&CON_ENABLED){await conGo(cg.dataset.congo,cg);return;}
   const ab=e.target.closest("[data-askphone]");if(ab){const id=ab.dataset.askphone,r=rows.find(x=>x.id===id);if(!r)return;ab.disabled=true;
     if(await patch(id,{contactReqAt:now()})){await notify("contact_"+id+"_"+now(),{type:"contact",to:"anna",clientId:id,text:`${myNm} מבקש פרטי קשר של הלקוח ${r.name||""}`});await HZ.pull().catch(()=>{});closeMini();say2("הבקשה נשלחה למשרד");}else ab.disabled=false;return;}
   const b=e.target.closest("[data-notelb]");if(b){askPhone(b.dataset.notelb);return;}
@@ -572,11 +661,11 @@ function renderField(r){
   $("fileSheet").style.setProperty("--c",d?"var(--ok)":"var(--sun)");
   $("fileSheet").innerHTML=`<div class="shead"><div><h2 id="fTitle">${esc(r.name||"")}</h2><div class="addr">ביצוע דיווח ${whenField(r)}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
   ${step(1,"פרטי הלקוח","","",`${r.fieldNote?`<p class="note" style="white-space:pre-wrap"><b>הערה מהמשרד:</b> ${esc(r.fieldNote)}</p>`:""}
-    <dl class="fdl">${row("כתובת",r.address)}${row("טלפון",r.phone)}${row("מיקום הגג",r.roofLocation)}${row("סוג גג",r.roof)}${row("סוג הזמנה",U?"שדרוג":"התקנה חדשה")}${row("הספק AC",r.acKw&&r.acKw+" קו״ט")}${row("הספק DC",r.dcKw&&r.dcKw+" קו״ט")}${row("ממיר",r.inverter)}${row("אגירה",r.storageKw)}${row("גודל חיבור",r.connection)}${row("מונה שבהזמנה",r.meterNumber)}${row("מונה ייצור",r.hasProdMeter===true?"נדרש":r.hasProdMeter===false?"לא נדרש":"")}${row("מס׳ PV",r.pvRef)}${row("תאריך ביצוע",fmtIso(r.execDate))}</dl>
+    <dl class="fdl">${row("כתובת",r.address)}${row("איש קשר",r.contactName&&r.contactName!==r.name?r.contactName:"")}${row("טלפון",r.phone)}${row("מיקום הגג",r.roofLocation)}${row("סוג גג",r.roof)}${row("סוג הזמנה",U?"שדרוג":"התקנה חדשה")}${row("הספק AC",r.acKw&&r.acKw+" קו״ט")}${row("הספק DC",r.dcKw&&r.dcKw+" קו״ט")}${row("ממיר",r.inverter)}${row("אגירה",r.storageKw)}${row("גודל חיבור",r.connection)}${row("מונה שבהזמנה",r.meterNumber)}${row("מונה ייצור",r.hasProdMeter===true?"נדרש":r.hasProdMeter===false?"לא נדרש":"")}${row("מס׳ PV",r.pvRef)}${row("תאריך ביצוע",fmtIso(r.execDate))}</dl>
     ${r.meterVerify?'<p class="hint" style="color:var(--bad)">מספר המונה נרשם מכתב יד – לאמת באתר.</p>':""}
     <div class="f2">${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:""}${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:""}</div>
     ${(r.roofPhotos||[]).some(p=>p&&p.id)?`<p class="hint" style="margin:10px 0 4px">תמונות הגג</p><div class="efph">${thumbs(r.roofPhotos.filter(p=>p&&p.id))}</div>`:""}
-    ${pvBlock(r)}<div class="linkrow">${fileLink(r.measureFile,"מדידה")}</div>`,"st1")}
+    ${pvBlock(r)}${merkazBlock(r)}<div class="linkrow">${fileLink(r.measureFile,"מדידה")}</div>`,"st1")}
   ${step(2,"טופס כניסה לאתר",sd?"הוגש "+fmtD(r.entryForm.submittedAt):"לא הוגש",sd?"var(--ok)":"var(--g3)",`
     ${CHECK.map(([k,l])=>`<div class="fchk ${it[k]==="issue"?"bad":""}"><div class="lbl">${l}</div><div class="tri">${[["ok","תקין"],["issue","בעיה"],["na","לא רלוונטי"]].map(([v,t])=>`<button type="button" data-fchk="${k}" data-v="${v}" aria-pressed="${it[k]===v}" ${dis}>${t}</button>`).join("")}</div><div class="efph">${thumbs(chkPhotos(r,k))}${cam(k,l)}</div></div>`).join("")}
     <div class="grid" style="margin-top:12px">
@@ -585,7 +674,8 @@ function renderField(r){
       <label class="f full">תקשורת באתר<input data-fef="comm" value="${esc(ef.comm||"")}" placeholder="למשל: אינטרנט ליד הלוח, נדרש ראוטר" ${ro}></label>
       <label class="f full">ממצאים והערות<textarea data-fpre="notes" placeholder="למשל: רטיבות בתקרה בחדר השינה, לוח ללא פחת" ${ro}>${esc(P.notes||"")}</textarea></label></div>
     ${!U&&needProd(r,ef)?`<p class="hint" style="margin:10px 0 4px">מיקום מונה הייצור</p><div class="efph">${thumbs(chkPhotos(r,"prod"))}${cam("prod","מונה ייצור")}</div>`:""}
-    ${w?`<button class="btn blue fwide" type="button" data-fsite>${sd?"עדכון הטופס":"הגשת הטופס"}</button><p class="hint" id="fSiteMsg" role="status">הסימונים והתמונות נשמרים מיד. ההגשה מסמנת שהבדיקה הושלמה.</p>`:""}`,"st2")}
+    ${w?`<button class="btn blue fwide" type="button" data-fsite>${sd?"עדכון הטופס":"הגשת הטופס"}</button><p class="hint" id="fSiteMsg" role="status">הסימונים והתמונות נשמרים מיד. ההגשה מסמנת שהבדיקה הושלמה.</p>`:""}
+    ${conMine(r)||conFile(r)?`<div class="conf"><b>אישור קונסטרוקטור</b> <span class="hint">אופציונלי – להזמנה זו בלבד</span>${conFile(r)?`<div class="linkrow">${fileLink(conFile(r),"אישור קונסטרוקטור")}<span class="hint">${esc(r.entryForm.constructorBy||"")}</span></div>`:""}${w&&conMine(r)?`<button class="btn fwide" type="button" ${CON_ENABLED?"data-fcon":"disabled aria-disabled=\"true\""}>📄 ${conFile(r)?"הפקה מחדש של אישור הקונסטרוקטור":"צירוף אישור קונסטרוקטור להזמנה זו בלבד"}</button>${CON_ENABLED?"":'<span class="hint">האפשרות עוד לא פעילה – תופעל בהמשך</span>'}`:""}</div>`:""}`,"st2")}
   ${step(3,"הצבה",L.length?`גרסה ${L.length} · ${layState(cur)[0]}`:"לא הועלתה",layState(cur)[1],`
     ${cur?`<div class="lay cur"><dl class="fdl">${row("סוג פאנל",cur.panelType)}${row("מספר פאנלים",cur.panels)}${row("הספק",cur.kw&&cur.kw+" קו״ט")}${row("ממיר",cur.inverter)}${row("הערה",cur.note)}${row("אושרה",cur.status==="approved"?fmtD(cur.approvedAt)+(cur.approvedBy?" · "+cur.approvedBy:""):"")}</dl>${cur.file?fileLink(cur.file,"קובץ הצבה"):'<span class="hint">לא צורף קובץ</span>'}</div>
       ${w?`<div class="f3 lay3"><button class="btn ${cur.status==="approved"?"ok":""}" type="button" data-fst="approved" aria-pressed="${cur.status==="approved"}">${cur.status==="approved"?"✓ ":""}הצבה אושרה ע״י הלקוח</button><button class="btn ${cur.status!=="approved"?"wait":""}" type="button" data-fst="sent" aria-pressed="${cur.status!=="approved"}">הצבה טרם אושרה</button><button class="btn" type="button" data-fnew aria-expanded="${fEditLay}">עדכון הצבה</button></div>`:""}`:""}
@@ -631,6 +721,7 @@ document.addEventListener("click",async e=>{
   if((b=q("[data-fsite]"))){const m=siteMissing(r);if(m.length){toast("הטופס עוד לא הוגש – חסרים פרטים");$("fSiteMsg").textContent="לפני ההגשה חסר: "+m.join(", ")+".";$("fSiteMsg").style.color="var(--bad)";return;}
     b.disabled=true;if(await patch(id,submitData(r))){delete FD[id];try{await db.collection("clients/"+id+"/entryLog").add({at:now(),by:me.id,action:"submit",changes:{}});}catch(_){}
       await notify("ef_"+id+"_"+now(),{type:"entryForm",to:"anna",clientId:id,text:"הוגש טופס כניסה לאתר – "+(r.name||"")});await HZ.pull().catch(()=>{});}renderFile();return;}
+  if(q("[data-fcon]")){if(CON_ENABLED)showConstructor(id);return;}
   if(q("[data-fnew]")){fEditLay=!fEditLay;fLayFile=null;fLay={};renderFile();return;}
   if(q("[data-flfile]")){pick(DOCS,f=>{fLayFile=f;$("flFileL").textContent=f.name;});return;}
   if((b=q("[data-flsave]"))){const v=x=>$(x).value.trim(),l={panelType:v("flType"),inverter:v("flInv"),panels:v("flN"),kw:v("flKw"),note:v("flNote"),status:"sent",at:now(),sentAt:now()},miss=[];
@@ -680,7 +771,7 @@ const efShow=k=>isOffice()||!EF_OFFICE.includes(k);
 const EF_FIELDS=EF_SECTIONS.flatMap(x=>x[1]);
 const EF_AUTO=EF_FIELDS.filter(f=>f[3]!=="site"),EF_SITE=EF_FIELDS.filter(f=>f[3]==="site");
 const EF_LABEL=Object.fromEntries(EF_FIELDS.map(f=>[f[0],f[1]]));
-EF_LABEL.tourFile="טופס סיור טכני";EF_LABEL.panelPhotos="תמונות לוח ראשי";EF_LABEL.meterPhoto="צילום מונה באתר";EF_LABEL.prodMeterPhoto="מיקום מונה ייצור";
+EF_LABEL.tourFile="טופס סיור טכני";EF_LABEL.constructorFile="אישור קונסטרוקטור";EF_LABEL.panelPhotos="תמונות לוח ראשי";EF_LABEL.meterPhoto="צילום מונה באתר";EF_LABEL.prodMeterPhoto="מיקום מונה ייצור";
 const efPhList=(ef,k)=>k==="panelPhotos"?(Array.isArray(ef.panelPhotos)?ef.panelPhotos.filter(p=>p&&p.id):[]):(ef[k]&&ef[k].id?[ef[k]]:[]);
 const needProd=(r,d)=>(d&&d.prodMeter)?d.prodMeter==="כן":r.hasProdMeter===true;
 function efPhotosHtml(r){const ef=r.entryForm||{},w=W()&&assets,pp=efPhList(ef,"panelPhotos");
@@ -759,6 +850,122 @@ async function efSave(action){
 }
 function efText(r){const f=efValues(r);return["טופס מתקן – טרם ביצוע","לקוח: "+(r.name||""),...EF_SECTIONS.flatMap(([t,fs])=>[t?"\n"+t+":":"",...fs.map(([k,l])=>f[k]&&efShow(k)?l+": "+f[k]:"")]).filter(Boolean),(r.entryForm||{}).tourFile?"טופס סיור טכני: מצורף":"",(()=>{const ef=r.entryForm||{},n=efPhList(ef,"panelPhotos").length;return n?"תמונות לוח ראשי: "+n:"";})(),efPhList(r.entryForm||{},"meterPhoto").length?"צילום מונה באתר: מצורף":"",efPhList(r.entryForm||{},"prodMeterPhoto").length?"מיקום מונה ייצור: מצורף":""].filter(Boolean).join("\n");}
 
+/* ---------- טופס מרכז לשטח (ללא מחירים) ---------- */
+// אזור "תשלום והערות" בתבנית טופס המרכז: מ־80% עד 97.5% מגובה העמוד הראשון, לכל הרוחב
+const MZ_HIDE=[.802,.975];
+let mzBusy=null;const mzTried=new Set();
+async function merkazToField(r){
+  const f=r.merkazFile;if(!f||!f.id)return;mzBusy=r.id;if(openId===r.id)renderFile();
+  try{
+    const url=await HZ.url(f.id);if(!url)throw new Error("url");
+    const res=await fetch(url);if(!res.ok)throw new Error("http");const buf=await res.arrayBuffer();
+    const c=document.createElement("canvas"),x=c.getContext("2d");
+    if(isPdf(f)){const lib=await loadPdf(),doc=await lib.getDocument({data:new Uint8Array(buf),isEvalSupported:false}).promise;
+      try{const pg=await doc.getPage(1),b=pg.getViewport({scale:1}),vp=pg.getViewport({scale:Math.min(3,1800/b.width)});c.width=vp.width;c.height=vp.height;x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:vp}).promise;}finally{doc.destroy();}}
+    else{const im=await createImageBitmap(new Blob([buf],{type:f.type||"image/jpeg"}));const k=Math.min(1,1800/im.width);c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);}
+    const y0=Math.round(c.height*MZ_HIDE[0]),y1=Math.round(c.height*MZ_HIDE[1]);
+    x.fillStyle="#eef1f6";x.fillRect(0,y0,c.width,y1-y0);x.strokeStyle="#94a3b8";x.lineWidth=Math.max(2,c.width/400);x.strokeRect(x.lineWidth,y0,c.width-2*x.lineWidth,y1-y0);
+    x.fillStyle="#475569";x.font=`700 ${Math.round(c.width/28)}px Heebo, Arial, sans-serif`;x.textAlign="center";x.textBaseline="middle";x.direction="rtl";x.fillText("פרטי תשלום – מוסתר",c.width/2,(y0+y1)/2);
+    const blob=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("blob")),"image/jpeg",.88));
+    const u=await assets.upload(blob,{type:"image/jpeg"});
+    await patch(r.id,{merkazFieldFile:{id:u.id,name:"טופס מרכז ללא מחירים - "+(r.name||"")+".jpg",type:"image/jpeg",size:u.sizeBytes||blob.size,at:now(),src:f.id},merkazFieldError:null});
+  }catch(e){await patch(r.id,{merkazFieldError:"לא ניתן להכין עותק לשטח מהקובץ הזה ("+fmtD(now())+")"});}
+  mzBusy=null;if(openId===r.id)renderFile();
+}
+// במשרד, ברקע: כל טופס מרכז שאין לו עדיין עותק לשטח
+let mzRun=false;
+async function merkazQueue(){if(mzRun||!W()||!officeRole()||role==="viewer")return;mzRun=true;
+  try{for(;;){const r=rows.find(r=>r.merkazFile&&r.merkazFile.id&&!(r.merkazFieldFile&&r.merkazFieldFile.src===r.merkazFile.id)&&!r.merkazFieldError&&!mzTried.has(r.id+r.merkazFile.id));if(!r)break;
+    mzTried.add(r.id+r.merkazFile.id);await merkazToField(r);await new Promise(x=>setTimeout(x,1500));}}finally{mzRun=false;}}
+
+/* ---------- אישור קונסטרוקטור ---------- */
+// בפאנל השטח, כפתור אופציונלי בתיק: "צירוף אישור קונסטרוקטור להזמנה זו בלבד". חגי חותם על המסך,
+// ונוצר PDF עם פרטי ההזמנה והלקוח והחתימה הדיגיטלית שלו. הקובץ נשמר בתיק (entryForm.constructorFile),
+// עולה לנספחי פריוריטי עם שאר החומרים, ונכנס לתור למייל לנטלי (notifications/constructor_<תיק>_<at>, to:"natali")
+// רק כשמצב השליחה האוטומטית פעיל. המייל עצמו יוצא מסבב הסנכרון, כששליחת המיילים פעילה.
+// כבוי עד הוראה של נדב: הכפתור בשטח ומצב השליחה האוטומטית מוצגים אפורים. הפעלה = שינוי ל-true בגרסה הבאה
+const CON_ENABLED=false;
+const conBy=()=>String(settings.constructorFor||"חגי").trim();
+const conMine=r=>{const b=norm(conBy());return !!b&&([r.measurer,r.contractor].some(x=>norm(x)===b)||norm(myNm).split(" ").includes(b));};
+const conOn=()=>CON_ENABLED&&!!settings.constructorAuto;
+const conFile=r=>{const f=(r.entryForm||{}).constructorFile;return f&&f.id?f:null;};
+const conId=r=>"constructor_"+r.id+"_"+((r.entryForm||{}).constructorAt||0);
+const CON_TEXT="הריני לאשר כי ביקרתי באתר ובדקתי את המבנה המפורט מעלה, וכי לפי בדיקתי המבנה מתאים לשאת את מערכת האנרגיה הסולארית המתוכננת בו, בהתאם לפרטי ההזמנה.";
+function conDetails(r){const L=curLay(r)||{},ef=r.entryForm||{};
+  return [["שם הלקוח",r.name],["כתובת האתר",r.address||r.roofGeo],["טלפון",r.phone],["מס׳ הזמנה בפריוריטי",r.soNumber],["מס׳ אישור PV",r.pvRef],["הספק AC (קו״ט)",r.acKw],["הספק DC (קו״ט)",L.kw||r.dcKw],
+    ["מספר פאנלים",L.panels],["סוג פאנל",L.panelType||ef.panelType],["סוג ממיר",L.inverter||ef.inverterType||r.inverter],["אגירה",r.storageKw],["סוג גג",r.roof],["מיקום הגג",r.roofLocation]].filter(x=>x[1]!=null&&String(x[1]).trim()!=="");}
+let conRun=false;
+async function constructorQueue(){if(conRun||!conOn()||!W()||!officeRole()||role==="viewer")return;conRun=true;
+  try{const from=+settings.constructorAutoAt||0;
+    for(const r of rows.filter(r=>conFile(r)&&(r.entryForm.constructorAt||0)>=from)){const id=conId(r);if(notifs.some(n=>n.id===id))continue;
+      try{if((await db.doc("notifications/"+id).get()).exists)continue;}catch(_){continue;}
+      await notify(id,{type:"constructor",to:"natali",clientId:r.id,text:"אישור קונסטרוקטור – "+(r.name||"")+(r.soNumber?" ("+r.soNumber+")":""),email:settings.nataliEmail||"",fileId:conFile(r).id,fileName:conFile(r).name||"",signedBy:r.entryForm.constructorBy||""});}}
+  finally{conRun=false;}}
+const conState=r=>{if(!conFile(r))return"";const n=notifs.find(x=>x.id===conId(r));return n?(n.sentAt?"נשלח לנטלי "+fmtD(n.sentAt):"ממתין לשליחה לנטלי"):!conOn()?"השליחה האוטומטית לנטלי כבויה":"";};
+// חתימה: מצוירת על המסך פעם אחת ונשמרת במכשיר הזה בלבד
+const SIGK=()=>"hz_sig_"+(me&&me.id||"");
+const sigGet=()=>{try{return localStorage.getItem(SIGK())||"";}catch(_){return"";}};
+let sigStrokes=[],sigDirty=false;
+function showConstructor(id){const r=rows.find(x=>x.id===id);if(!r)return;const old=sigGet();sigStrokes=[];sigDirty=false;
+  mini(`<div class="shead"><h2>אישור קונסטרוקטור – להזמנה זו בלבד</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
+  <p class="hint">האישור יצורף לתיק של <b>${esc(r.name||"")}</b> בלבד, ויעלה עם שאר החומרים לנספחי ההזמנה בפריוריטי.</p>
+  <dl class="fdl">${conDetails(r).map(([l,v])=>`<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+  <p style="margin:10px 0;font-size:14px">${esc(CON_TEXT)}</p>
+  <div class="efsec">חתימה – ${esc(myNm||"")}</div>
+  <div class="sigbox">${old?`<img id="sigOld" src="${esc(old)}" alt="החתימה השמורה">`:""}<canvas id="sigPad" width="900" height="300" ${old?"hidden":""} aria-label="אזור חתימה"></canvas></div>
+  <div class="linkrow"><button class="btn sm" type="button" data-signew>${old?"חתימה חדשה":"ניקוי"}</button><span class="hint">${old?"החתימה השמורה במכשיר הזה":"לחתום עם האצבע בתוך המסגרת"}</span></div>
+  <label class="ck" style="margin-top:10px"><input type="checkbox" id="conOk"> אני מאשר את הפרטים ואת החתימה</label>
+  <div class="actions"><span></span><button class="btn ok" type="button" data-congo="${esc(id)}">הפקת האישור וצירוף להזמנה</button></div><p class="hint" id="conMsg" role="status"></p>`,"var(--g5)");
+  $("miniSheet").style.maxWidth="640px";sigWire();}
+function sigWire(){const c=$("sigPad");if(!c)return;const x=c.getContext("2d");let cur=null;
+  const pt=e=>{const b=c.getBoundingClientRect();return[(e.clientX-b.left)*c.width/b.width,(e.clientY-b.top)*c.height/b.height];};
+  const draw=()=>{x.clearRect(0,0,c.width,c.height);x.strokeStyle="#0b2a6f";x.lineWidth=5;x.lineCap="round";x.lineJoin="round";for(const s of sigStrokes){x.beginPath();s.forEach((q,k)=>k?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));if(s.length===1)x.lineTo(s[0][0]+.1,s[0][1]);x.stroke();}};
+  c.onpointerdown=e=>{e.preventDefault();c.setPointerCapture(e.pointerId);cur=[pt(e)];sigStrokes.push(cur);sigDirty=true;draw();};
+  c.onpointermove=e=>{if(!cur)return;cur.push(pt(e));draw();};c.onpointerup=c.onpointercancel=()=>{cur=null;};draw();}
+// עמוד A4 כתמונה, עטוף ב-PDF (ללא ספריות): JPEG בתוך PDF של עמוד אחד
+function jpegPdf(jpg,w,h){const E=new TextEncoder(),parts=[],off=[];let n=0;const put=b=>{b=typeof b==="string"?E.encode(b):b;parts.push(b);n+=b.length;};
+  const obj=(i,...body)=>{off[i]=n;put(i+" 0 obj\n");body.forEach(put);put("\nendobj\n");};
+  put("%PDF-1.4\n");const W=595.28,H=841.89,cnt=`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+  obj(1,"<< /Type /Catalog /Pages 2 0 R >>");obj(2,"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>`);
+  obj(4,`<< /Length ${cnt.length} >>\nstream\n${cnt}\nendstream`);
+  obj(5,`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`,jpg,"\nendstream");
+  const x=n;put(`xref\n0 6\n0000000000 65535 f \n${[1,2,3,4,5].map(i=>String(off[i]).padStart(10,"0")+" 00000 n \n").join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`);
+  return new Blob(parts,{type:"application/pdf"});}
+const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src;});
+async function conPdf(r,sigUrl){
+  const W=1240,H=1754,c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d"),M=90,F="Heebo, Arial, sans-serif";
+  try{await document.fonts.load("700 30px Heebo");}catch(_){}
+  x.fillStyle="#fff";x.fillRect(0,0,W,H);x.direction="rtl";x.textAlign="right";x.textBaseline="alphabetic";
+  try{const lg=await loadImg("logo.png"),lh=110,lw=lg.width*lh/lg.height;x.drawImage(lg,M,M-20,lw,lh);}catch(_){}
+  const d=new Date();x.fillStyle="#0b2a6f";x.font=`700 54px ${F}`;x.fillText("אישור קונסטרוקטור",W-M,M+50);
+  x.fillStyle="#475569";x.font=`400 26px ${F}`;x.fillText("תאריך: "+d.getDate()+"."+(d.getMonth()+1)+"."+d.getFullYear(),W-M,M+95);
+  x.strokeStyle="#f08a00";x.lineWidth=5;x.beginPath();x.moveTo(M,M+125);x.lineTo(W-M,M+125);x.stroke();
+  let y=M+190;x.fillStyle="#0b2a6f";x.font=`700 32px ${F}`;x.fillText("פרטי ההזמנה והלקוח",W-M,y);y+=24;
+  for(const [l,v] of conDetails(r)){y+=58;x.fillStyle="#f1f5fb";x.fillRect(M,y-40,W-2*M,52);x.fillStyle="#475569";x.font=`700 26px ${F}`;x.fillText(l,W-M-16,y-6);
+    x.fillStyle="#0f172a";x.font=`400 28px ${F}`;x.fillText(String(v),W-M-330,y-6);}
+  y+=100;x.fillStyle="#0f172a";x.font=`400 30px ${F}`;
+  {const words=CON_TEXT.split(" ");let line="";for(const w of words){const t=line?line+" "+w:w;if(x.measureText(t).width>W-2*M&&line){x.fillText(line,W-M,y);y+=46;line=w;}else line=t;}if(line)x.fillText(line,W-M,y);}
+  y+=110;x.fillStyle="#0b2a6f";x.font=`700 30px ${F}`;x.fillText("חתימת "+(myNm||""),W-M,y);
+  try{const sg=await loadImg(sigUrl),sw=520,sh=sg.height*sw/sg.width;x.drawImage(sg,W-M-sw,y+20,sw,sh);x.strokeStyle="#94a3b8";x.lineWidth=2;x.beginPath();x.moveTo(W-M-sw,y+30+sh);x.lineTo(W-M,y+30+sh);x.stroke();y+=sh+80;}catch(_){y+=80;}
+  x.fillStyle="#64748b";x.font=`400 22px ${F}`;x.fillText(`נחתם דיגיטלית באפליקציית הצבות · ${myNm||""} · ${d.getDate()}.${d.getMonth()+1}.${d.getFullYear()} ${d.toTimeString().slice(0,5)}`,W-M,y);
+  x.fillText("מאורות אנרגיה מתחדשת",W-M,H-M);
+  const jb=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("blob")),"image/jpeg",.9));
+  return jpegPdf(new Uint8Array(await jb.arrayBuffer()),W,H);}
+async function conGo(id,btn){const r=rows.find(x=>x.id===id);if(!r)return;const m=$("conMsg");
+  if(!$("conOk").checked){m.textContent="לסמן שהפרטים והחתימה מאושרים";m.style.color="var(--bad)";return;}
+  let sig=sigGet();const pad=$("sigPad");
+  if(pad&&!pad.hidden){if(!sigStrokes.length){m.textContent="לחתום בתוך המסגרת";m.style.color="var(--bad)";return;}sig=pad.toDataURL("image/png");try{localStorage.setItem(SIGK(),sig);}catch(_){}}
+  btn.disabled=true;m.style.color="";m.textContent="מפיק את האישור…";
+  try{const pdf=await conPdf(r,sig),u=await assets.upload(pdf,{type:"application/pdf"}),t=now();
+    const f={id:u.id,name:"אישור קונסטרוקטור - "+(r.name||"")+".pdf",type:"application/pdf",size:u.sizeBytes||pdf.size,at:t};
+    const ef={...(r.entryForm||{}),...fdOf(id).ef,constructorFile:f,constructorAt:t,constructorBy:myNm||""};
+    if(!await patch(id,{entryForm:ef}))throw new Error("save");
+    try{await db.collection("clients/"+id+"/entryLog").add({at:t,by:me&&me.id||null,action:"save",changes:{constructorFile:["",f.name]}});}catch(_){}
+    await notify("con_"+id+"_"+t,{type:"entryForm",to:"anna",clientId:id,text:"צורף אישור קונסטרוקטור – "+(r.name||"")});
+    await HZ.pull().catch(()=>{});closeMini();say2("אישור הקונסטרוקטור צורף להזמנה");if(openId===id)renderFile();
+  }catch(_){btn.disabled=false;m.textContent="ההפקה נכשלה – בדקו את החיבור ונסו שוב";m.style.color="var(--bad)";}}
+
 /* ---------- materials for Priority attachments ---------- */
 function priMaterials(r){
   const up=r.priorityUploads||{},M=[];
@@ -770,6 +977,7 @@ function priMaterials(r){
   const EF=r.entryForm||{};
   if(EF.submittedAt)add("entryForm@"+EF.submittedAt,"טופס כניסה לפרויקט (PDF)");
   if(EF.tourFile&&EF.tourFile.id)add(EF.tourFile.id,"טופס סיור טכני");
+  if(EF.constructorFile&&EF.constructorFile.id)add(EF.constructorFile.id,"אישור קונסטרוקטור");
   efPhList(EF,"panelPhotos").forEach((p,i)=>add(p.id,"לוח ראשי – תמונה "+(i+1)));
   efPhList(EF,"meterPhoto").forEach(p=>add(p.id,"צילום מונה באתר"));
   efPhList(EF,"prodMeterPhoto").forEach(p=>add(p.id,"מיקום מונה ייצור"));
@@ -909,7 +1117,8 @@ async function importFiles(fs){
     log(`הסתיים. ${dj?`רשומות חדשות: ${n}, כבר היו: ${skip}. `:""}קבצים חדשים: ${ok}, כבר היו: ${dup}${bad.length?`. נכשלו ${bad.length}: ${bad.slice(0,3).join(", ")}`:""}.`);
   }catch(e){log("הייבוא נעצר: "+(e.message||"תקלה")+". אפשר להריץ שוב – מה שכבר נכנס לא ייכנס פעמיים.");}
 }
-function showSettings(){
+let conTplDraft=null;const conTplOk=()=>!!((settings.constructorTemplate&&settings.constructorTemplate.id)||conTplDraft);
+function showSettings(){conTplDraft=null;
   mini(`<div class="shead"><h2>הגדרות</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
   <div class="grid">
     <label class="f">שם מקבל העדכון אחרי אישור הצבה<input id="sAmit" value="${esc(settings.amitName||"עמית")}"></label>
@@ -917,8 +1126,14 @@ function showSettings(){
     <label class="f">המייל של אנה (להתראות)<input id="sAnnaMail" dir="ltr" value="${esc(settings.annaEmail||"")}"></label>
     <label class="f">קבלנים (מופרדים בפסיק)<input id="sContr" value="${esc(settings.contractors||"")}"></label>
     <label class="f full">מודדים לשליחה בוואטסאפ (שם:טלפון, מופרדים בפסיק)<input id="sMeas" value="${esc(settings.measurers||"")}" placeholder="חגי:050-0000000, מנהל אחזקה:052-0000000"></label>
+    <div class="full conbox"><b>דוח קונסטרוקטור לנטלי</b><p class="hint" style="margin:2px 0 8px">בהזמנות ש${esc(conBy())} מטפל בהן יש בפאנל השטח כפתור "צירוף אישור קונסטרוקטור להזמנה זו בלבד". הלחיצה מפיקה PDF עם פרטי ההזמנה והלקוח וחתימה דיגיטלית, ומצרפת אותו לתיק ולנספחי פריוריטי. במצב אוטומטי האישור נשלח גם לנטלי במייל.</p>
+      <div class="grid"><label class="f">המייל של נטלי<input id="sNatali" dir="ltr" value="${esc(settings.nataliEmail||"")}"></label><label class="f">מי חותם (כמו בתיק: מודד / קבלן)<input id="sConFor" value="${esc(conBy())}"></label></div>
+      <div class="linkrow">${settings.constructorTemplate&&settings.constructorTemplate.id?fileLink(settings.constructorTemplate,"טופס ריק חתום"):'<span class="tag miss">טרם צורף טופס ריק חתום</span>'}${role==="manager"?`<button class="btn sm" type="button" id="sConTpl">${settings.constructorTemplate?"החלפת הטופס":"📎 צירוף טופס ריק חתום"}</button><span class="hint" id="sConTplL"></span>`:""}</div>
+      <label class="ck ${CON_ENABLED&&conTplOk()?"":"off"}" style="margin-top:8px"><input type="checkbox" id="sConAuto" ${settings.constructorAuto?"checked":""} ${CON_ENABLED&&conTplOk()&&role==="manager"?"":"disabled"}> מצב שליחה אוטומטית – דוח קונסטרוקטור</label>
+      <p class="hint" style="margin:4px 0 0">${CON_ENABLED?(conTplOk()?"רק נדב יכול להפעיל או לכבות.":"כבוי. יופעל אחרי צירוף הטופס החתום."):"האפשרות עוד לא פעילה – תופעל בהוראת נדב."} המיילים עצמם יוצאים רק כששליחת המיילים בסבב הסנכרון פעילה.</p></div>
   </div><div class="actions">${role==="manager"?`<button class="btn sm" type="button" id="impBtn">ייבוא נתונים מהאפליקציה הקודמת</button><input type="file" id="impFiles" multiple hidden>`:"<span></span>"}<button class="btn primary" type="button" id="sSave">שמירה</button></div><p class="hint" id="impMsg" role="status"></p>`);
   if($("impBtn")){$("impBtn").onclick=()=>$("impFiles").click();$("impFiles").onchange=e=>importFiles([...e.target.files]);}
+  if($("sConTpl"))$("sConTpl").onclick=()=>pick(".pdf,image/*,.doc,.docx",async f=>{$("sConTplL").textContent="מעלה…";try{conTplDraft=await upload(f);$("sConTplL").textContent=f.name+" – יישמר בלחיצה על שמירה";const c=$("sConAuto");if(c&&role==="manager"&&CON_ENABLED)c.disabled=false;}catch(er){$("sConTplL").textContent=(er&&er.msg)||"ההעלאה נכשלה";}});
 }
 
 /* ---------- events ---------- */
@@ -940,6 +1155,13 @@ document.addEventListener("click",async e=>{
   if(t.id==="bPrev"){bMonth=new Date(bMonth.getFullYear(),bMonth.getMonth()-1,1);renderBoard();return;}
   if(t.id==="bNext"){bMonth=new Date(bMonth.getFullYear(),bMonth.getMonth()+1,1);renderBoard();return;}
   if(t.id==="bNow"){bMonth=null;renderBoard();return;}
+  const bst=t.closest("[data-bstat]");if(bst){bStat=bStat===bst.dataset.bstat?null:bst.dataset.bstat;renderBoard();if(bStat)$("bStatList").scrollIntoView({behavior:"smooth",block:"nearest"});return;}
+  const bj=t.closest("[data-bjump]");if(bj){bJump(bj.dataset.bjump,!!bj.dataset.ex);return;}
+  const bc=t.closest("[data-bcol]");if(bc){showBMenu(bc.dataset.bcol,bc);return;}
+  const bso=t.closest("[data-bsort]");if(bso){bSort={k:bso.dataset.k,dir:+bso.dataset.bsort};bMenuK=null;renderBoard();return;}
+  const bfi=t.closest("[data-bfilt]");if(bfi){const k=bfi.dataset.k,v=bfi.dataset.bfilt;bFilt[k]=v==="__all"||bFilt[k]===v?null:v;bMenuK=null;renderBoard();return;}
+  if(t.closest("[data-bfclear]")){bFilt={};bSort={k:null,dir:1};renderBoard();return;}
+  if(bMenuK&&!t.closest("#bMenu")){bMenuK=null;if($("bMenu"))$("bMenu").hidden=true;}
   const ih=t.closest("[data-ihit]");if(ih){goInbox(ih.dataset.ihit);return;}
   const ib=t.closest("[data-inst]");if(ib){showInstall(ib.dataset.inst);return;}
   if(t.closest("[data-closedoc]")||t===$("docDlg")){closeDoc();return;}
@@ -963,7 +1185,13 @@ document.addEventListener("click",async e=>{
   if(t.id==="acSave"){await saveMyPassword("ac");return;}
   if(t.id==="usrBtn"){showUsers();return;}
   if(!W())return;
-  const wn=t.closest("[data-when]");if(wn&&isOffice()&&W()){const r=rows.find(x=>x.id===wn.dataset.cid),v=r.installWhen===wn.dataset.when?null:wn.dataset.when;r.installWhen=v;document.querySelectorAll(`[data-when][data-cid="${wn.dataset.cid}"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.when===v));await patch(r.id,{installWhen:v});return;}
+  const rse=t.closest("[data-rsel]");if(rse){rse.checked?readySel.add(rse.dataset.rsel):readySel.delete(rse.dataset.rsel);renderReady();return;}
+  const rsa=t.closest("[data-rsall]");if(rsa){const R=rows.filter(isReady);if(rsa.checked)R.forEach(r=>readySel.add(r.id));else readySel.clear();renderReady();return;}
+  const rsd=t.closest("[data-rsend]");if(rsd&&isOffice()){if(!readySel.size)return;rsd.disabled=true;await sendReady([...readySel],($("rCon")||{}).value?.trim()||"");return;}
+  const ise=t.closest("[data-isel]");if(ise){ise.checked?inboxSel.add(ise.dataset.isel):inboxSel.delete(ise.dataset.isel);renderInbox();return;}
+  const isa=t.closest("[data-isall]");if(isa){const all=inbox.filter(i=>!i.matched&&!i.dismissed),iw=qWords(),vis=iw.length?all.filter(i=>hasAll(hayInbox(i),iw)):all.filter(i=>itab==="sent"?!!i.assignedTo:!i.assignedTo);vis.forEach(i=>isa.checked?inboxSel.add(i.id):inboxSel.delete(i.id));renderInbox();return;}
+  const apr=t.closest("[data-autopri]");if(apr&&isOffice()){if(!inboxSel.size)return;apr.disabled=true;await autoPri([...inboxSel]);return;}
+  const wn=t.closest("[data-when]");if(wn&&isOffice()&&W()){const r=rows.find(x=>x.id===wn.dataset.cid),v=r.installWhen===wn.dataset.when?null:wn.dataset.when;r.installWhen=v;document.querySelectorAll(`[data-when][data-cid="${wn.dataset.cid}"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.when===v));await patch(r.id,{installWhen:v});if(isOffice())renderReady();return;}
   const ug=t.closest("[data-upg]");if(ug&&isOffice()){await patch(ug.dataset.cid,{orderType:ug.dataset.upg});return;}
   const yn=t.closest("[data-yn]");if(yn&&efDraft){efDraft[yn.dataset.yn]=efDraft[yn.dataset.yn]===yn.dataset.v?"":yn.dataset.v;document.querySelectorAll(`[data-yn="${yn.dataset.yn}"]`).forEach(b=>b.setAttribute("aria-pressed",efDraft[yn.dataset.yn]===b.dataset.v));if(yn.dataset.yn==="prodMeter"&&$("efProdBox")){const r=rows.find(x=>x.id===efFor);$("efProdBox").hidden=!(r&&needProd(r,efDraft));}return;}
   const eph=t.closest("[data-efph]");if(eph&&assets&&efFor){const k=eph.dataset.efph,id=efFor;
@@ -979,8 +1207,8 @@ document.addEventListener("click",async e=>{
   if(t.id==="efTour"&&assets){pick(DOCS,async f=>{$("efTourLbl").textContent="מעלה…";try{efCollect();efDraft.tourFile=await upload(f);$("efTourLbl").textContent=f.name+" – יישמר בשמירה הבאה";}catch(er){$("efTourLbl").textContent=(er&&er.msg)||"ההעלאה נכשלה";}});return;}
   const sd=t.closest("[data-send]");if(sd){const r=rows.find(x=>x.id===sd.dataset.send);
     const mm=readyMissing(r);
-    mini(`<div class="shead"><h2>העברה לקבלן – ${esc(r.name)}</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${mm.length?`<p class="hint" style="color:var(--bad)">שימו לב – חסר בתיק: ${esc(mm.join(", "))}. אפשר להעביר בכל זאת.</p>`:`<p class="hint" style="color:var(--ok)">${LAMP}התיק מלא – כל השדות והחומרים קיימים.</p>`}<p class="hint">הסימון רק מתעד שהתיק הועבר. האפליקציה לא שולחת לקבלן כלום.</p><label class="f">שם הקבלן<input id="cName" value="${esc(r.contractor||"")}" placeholder="${esc(settings.contractors||"")}"></label><div class="actions"><span></span><button class="btn primary" type="button" data-sendok="${esc(r.id)}">אישור העברה</button></div>`,"var(--g3)");return;}
-  const so=t.closest("[data-sendok]");if(so){let nm="";try{const ps=me&&me.id&&window.__user?await window.__user.profiles([me.id]):null;nm=ps&&ps[me.id]&&ps[me.id].name||"";}catch(_){}await patch(so.dataset.sendok,{sentToContractorAt:now(),sentToContractorBy:me&&me.id||null,sentToContractorByName:nm,contractor:$("cName").value.trim()});closeMini();return;}
+    mini(`<div class="shead"><h2>העברה לקבלן – ${esc(r.name)}</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${mm.length?`<p class="hint" style="color:var(--bad)">שימו לב – חסר בתיק: ${esc(mm.join(", "))}. אפשר להעביר בכל זאת.</p>`:`<p class="hint" style="color:var(--ok)">${LAMP}התיק מלא – כל השדות והחומרים קיימים.</p>`}<p class="hint">הסימון רק מתעד שהתיק הועבר. האפליקציה לא שולחת לקבלן כלום.</p>${r.installWhen?"":`<p style="color:var(--bad)"><b>שגיאה: ${WHEN_ERR}.</b> לא ניתן להעביר לקבלן לפני שמסמנים בתיק "התקנה מידית" או "התקנה עתידית".</p>`}<label class="f">שם הקבלן<input id="cName" value="${esc(r.contractor||"")}" placeholder="${esc(settings.contractors||"")}"></label><div class="actions"><span></span>${r.installWhen?`<button class="btn primary" type="button" data-sendok="${esc(r.id)}">אישור העברה</button>`:`<button class="btn" type="button" data-open="${esc(r.id)}" data-closemini>פתיחת התיק</button>`}</div>`,"var(--g3)");return;}
+  const so=t.closest("[data-sendok]");if(so){const r0=rows.find(x=>x.id===so.dataset.sendok);if(r0&&!r0.installWhen){toast("לא נשלח לקבלן – "+WHEN_ERR);return;}let nm="";try{const ps=me&&me.id&&window.__user?await window.__user.profiles([me.id]):null;nm=ps&&ps[me.id]&&ps[me.id].name||"";}catch(_){}await patch(so.dataset.sendok,{sentToContractorAt:now(),sentToContractorBy:me&&me.id||null,sentToContractorByName:nm,contractor:$("cName").value.trim()});closeMini();return;}
   if(t.closest("[data-unsend]")){await patch(openId,{sentToContractorAt:null,sentToContractorBy:null,sentToContractorByName:""});return;}
   if(t.closest("[data-admsave]")&&isNadav()){const r=rows.find(x=>x.id===openId)||{};const tx=$("admText").value.trim(),fl=$("admFlag").value;await patch(openId,{adminNote:{text:tx,flag:fl,at:now(),by:me&&me.id||null,byName:myNm,prevFlag:(r.adminNote&&r.adminNote.flag)||""}});
     return;}
@@ -989,6 +1217,7 @@ document.addEventListener("click",async e=>{
   if(t.closest("[data-manundo]")&&isOffice()){await patch(openId,{manualOk:null});return;}
   const pd=t.closest("[data-prod]");if(pd&&isOffice()){const r=rows.find(x=>x.id===openId),v=pd.dataset.prod==="true";await patch(openId,{hasProdMeter:r&&r.hasProdMeter===v?null:v});return;}
   if(t.closest("[data-prinow]")){await askPriority(openId);return;}
+  if(t.closest("[data-mzmake]")&&isOffice()){const r=rows.find(x=>x.id===openId);if(r&&!mzBusy)await merkazToField(r);return;}
   if(t.closest("[data-pvok]")){await patch(openId,{pvApproved:true,pvAt:now()});const r=rows.find(x=>x.id===openId);await notify("pvman_"+openId+"_"+now(),{type:"pv",to:"anna",clientId:openId,text:"PV סומן כמאושר ל"+(r?.name||"")+" – אפשר להעביר לקבלן",read:true});return;}
   if(t.closest("[data-pvundo]")){await patch(openId,{pvApproved:false,pvAt:null});return;}
   const up=t.closest("[data-up]");if(up&&assets){const k=up.dataset.up,r=rows.find(x=>x.id===openId),id=openId;
@@ -1038,7 +1267,8 @@ document.addEventListener("click",async e=>{
   if(t.closest("[data-readall]")){for(const n of notifs.filter(n=>n.to==="anna"&&!n.read)){try{await db.collection("notifications").doc(n.id).update({read:true});}catch(_){}}closeMini();return;}
   if(t.id==="setBtn"){showSettings();return;}
   if(role==="manager"){const uz=t.closest("[data-uact]");if(uz){await userAct(uz);return;}}
-  if(t.id==="sSave"){try{await db.collection("settings").doc("main").set({...settings,amitName:$("sAmit").value.trim(),amitEmail:$("sAmitMail").value.trim(),annaEmail:$("sAnnaMail").value.trim(),contractors:$("sContr").value.trim(),measurers:$("sMeas").value.trim(),updatedAt:now()});closeMini();}catch(_){}return;}
+  if(t.id==="sSave"){try{await db.collection("settings").doc("main").set({...settings,amitName:$("sAmit").value.trim(),amitEmail:$("sAmitMail").value.trim(),annaEmail:$("sAnnaMail").value.trim(),contractors:$("sContr").value.trim(),measurers:$("sMeas").value.trim(),nataliEmail:$("sNatali").value.trim(),constructorFor:$("sConFor").value.trim()||"חגי",
+      ...(conTplDraft?{constructorTemplate:conTplDraft}:{}),...(role==="manager"?(()=>{const on=!!(CON_ENABLED&&$("sConAuto").checked&&conTplOk());return{constructorAuto:on,constructorAutoAt:on?(settings.constructorAuto?settings.constructorAutoAt||now():now()):null};})():{}),updatedAt:now()});closeMini();}catch(_){}return;}
 });
 document.addEventListener("change",async e=>{
   const as=e.target.closest("[data-assignto]");if(as&&as.value==="__other"){waOther[as.dataset.assignto]=true;renderInbox();const f=$("wn_"+as.dataset.assignto);if(f)f.focus();return;}
@@ -1157,7 +1387,7 @@ function begin(){
   stageF="all";$("loadNote").hidden=false;$("loadNote").textContent="טוען את התיקים…";
   $("roNote").hidden=canWrite!==false;renderAll();
   const all=s=>s.docs.map(x=>({id:x.id,...x.data()})),on=(q,f)=>subs.push(q.onSnapshot(f));
-  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s);rows=visibleRows(allRows);$("loadNote").hidden=true;renderSoon();if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();});
+  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s);rows=visibleRows(allRows);$("loadNote").hidden=true;renderSoon();if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();setTimeout(()=>{merkazQueue();constructorQueue();},2500);});
   if(officeRole()){
     on(db.doc("settings/main"),s=>{settings=s.exists?{...s.data()}:{};});
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon();autoMatch();});
