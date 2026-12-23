@@ -2843,7 +2843,17 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
     };
     const stateOf = (r) => r.status === "draft" ? "todo" : (r.closedAt || (r.data || {}).closedAt) ? "closed" : "unsent";
     const TABS = [["todo", "טרם בוצע", COLORS.amber], ["unsent", "טרם נשלח", "#5B6B7A"], ["closed", "סגור / בוצע", COLORS.green]];
-    const matched = (rows || []).filter(matches);
+    // סינון לפי נפת חח"י — בחירה אחת, נשמרת לכל סוג (סולארי / הגדלה) בנפרד
+    const histNafaKey = "taom_hist_nafa" + (kind === "upgrade" ? "_upgrade" : "");
+    const [nafaPick, setNafaPickRaw] = useState(() => lsGet(histNafaKey, ""));
+    useEffect(() => { setNafaPickRaw(lsGet(histNafaKey, "")); }, [histNafaKey]);
+    const setNafaPick = (n) => { setNafaPickRaw(n); lsSet(histNafaKey, n); setCheckedIds(new Set()); };
+    const rowNafa = (r) => nafaOf((r.data || {}).customer || r.customer);
+    const searched = (rows || []).filter(matches);
+    const nafaTabCounts = searched.filter((r) => stateOf(r) === tab).reduce((m, r) => { const n = rowNafa(r); m[n] = (m[n] || 0) + 1; return m; }, {});
+    const nafaAll = new Set(searched.map(rowNafa));
+    const histNafaList = [...NAFA_ORDER, "לא ידוע"].filter((n) => nafaAll.has(n) || n === nafaPick);
+    const matched = nafaPick ? searched.filter((r) => rowNafa(r) === nafaPick) : searched;
     const tabCount = (t) => matched.filter((r) => stateOf(r) === t).length;
     const visibleRows = matched.filter((r) => stateOf(r) === tab);
     // סגירת תאום — מסמן שהתאום גמור ומוכן להפצה (נשמר בנתוני התיאום, closedAt)
@@ -3215,6 +3225,13 @@ function HistoryScreen({ userId, kind, onEdit, onOpenMap }) {
             const on = tab === t;
             return React.createElement("button", { key: t, onClick: () => setTab(t), style: { flex: 1, background: on ? col : "#fff", color: on ? "#fff" : col, border: `1.5px solid ${col}`, borderRadius: 9, padding: "8px 0", fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" } }, label, " (", tabCount(t), ")");
         }))),
+        rows && rows.length > 0 && histNafaList.length > 0 && React.createElement("div", { style: { display: "flex", gap: 5, margin: "0 0 10px", flexWrap: "wrap", alignItems: "center" } },
+            React.createElement("span", { style: { fontSize: 12, fontWeight: 800, color: "#5B6B7A" } }, "נפה:"),
+            [["", "כל הנפות"], ...histNafaList.map((n) => [n, n])].map(([n, label]) => {
+                const on = nafaPick === n;
+                const cnt = n ? (nafaTabCounts[n] || 0) : Object.values(nafaTabCounts).reduce((x, y) => x + y, 0);
+                return React.createElement("button", { key: n || "all", onClick: () => setNafaPick(n), style: { background: on ? MAP_PIN_BLUE : "#fff", color: on ? "#fff" : COLORS.ink, border: `1px solid ${on ? MAP_PIN_BLUE : COLORS.line}`, borderRadius: 16, padding: "4px 11px", fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" } }, label, " (", cnt, ")");
+            })),
         visibleRows.length > 0 && (() => {
             const all = visibleRows.every((r) => checkedIds.has(r.id));
             return React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 8, margin: "0 0 10px", padding: "0 4px", fontSize: 13, fontWeight: 700, color: COLORS.ink, cursor: "pointer" } },
