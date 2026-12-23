@@ -53,7 +53,7 @@
     return data;
   }
   const rid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join("");
-  const listen = (coll, get, cb) => { const s = { coll, run: () => { if (loaded) try { cb(get()); } catch (e) { console.error(e); } } }; subs.add(s); if (loaded) queueMicrotask(s.run); return () => subs.delete(s); };
+  const listen = (coll, get, cb) => { const s = { coll, run: () => { if (loaded) try { cb(get()); } catch (e) { console.error(e); window.dispatchEvent(new ErrorEvent("error", { message: String(e && e.stack || e) })); } } }; subs.add(s); if (loaded) queueMicrotask(s.run); return () => subs.delete(s); };
   const META = { metadata: { fromCache: false } };
   const docRef = path => { const i = path.lastIndexOf("/"), coll = path.slice(0, i), id = path.slice(i + 1);
     const snap = () => { const d = docs.get(path); return d ? { ...wrap(d), ...META } : { id, exists: false, data: () => undefined, ...META }; };
@@ -171,6 +171,9 @@
     async sessionUser() { const { data } = await sb.auth.getSession(); return data && data.session && data.session.user && data.session.user.id || null; },
     async me() { const { data, error } = await sb.rpc("hz_me"); if (error) throw fail(error); return data; },
     async names() { const { data } = await sb.rpc("hz_names"); return data || {}; },
+    // a crash on this device is reported to the server (up to 30 an hour a person); the manager sees the last 50
+    logError: (msg, place, ver) => Promise.resolve(sb.rpc("hz_log_error", { p_msg: String(msg || "").slice(0, 500), p_place: place || "", p_ver: ver || "" })).catch(() => {}),
+    async errorsRecent() { const { data, error } = await sb.rpc("hz_errors_recent"); if (error) throw fail(error); return data || []; },
     async setPassword(p) { const { error } = await sb.auth.updateUser({ password: p }); if (!error) await sb.rpc("hz_password_changed"); return error; },
     async start(denied) { onDenied = denied; live = true; loop(); await pull(); },
     stop() { live = false; clearTimeout(timer); docs.clear(); subs.clear(); urls.clear(); seq = 0; loaded = false; ahead = null; }

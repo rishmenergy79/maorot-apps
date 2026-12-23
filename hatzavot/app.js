@@ -18,10 +18,14 @@ const INV=["SolarEdge","SolarEdge היברידי","SolarEdge + NEXIS","GoodWe","
 const ROOF=["רעפים","בטון","איסכורית / פאנל מבודד","סככה","גג + פרגולה","אסבסט","קרקע","מבנה מסחרי","אחר"];
 let db=null,assets=null,me=null,canWrite=null,isGuest=false,myNm="";
 let rows=[],inbox=[],notifs=[],settings={};
-let panel="office",stageF="all",openId=null,calStart=null,busy={};
+let panel="office",stageF="all",openId=null,busy={};
 try{panel=localStorage.getItem("hz_panel")||"";}catch(_){}
 
 const now=()=>Date.now();
+// a crash on this device goes to the server (5 a session at most), so it is not lost on someone's phone
+let errN=0;const logErr=(m,place)=>{try{if(errN>=5||!window.HZ||!HZ.logError||!role)return;errN++;HZ.logError(m,place,($("ver")||{}).textContent||"");}catch(_){}};
+addEventListener("error",e=>logErr((e.error&&e.error.stack)||((e.message||"")+(e.lineno?" @"+e.lineno+":"+e.colno:"")),"window"));
+addEventListener("unhandledrejection",e=>{const x=e.reason;if(x&&(x.code==="conflict"||x.code==="permission_denied"))return;logErr((x&&(x.stack||x.message))||String(x),"promise");});
 const fmtD=ts=>{if(!ts)return"";const d=new Date(ts);return d.getDate()+"."+(d.getMonth()+1)+"."+String(d.getFullYear()).slice(2);};
 const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const parseIso=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||"");return m?new Date(+m[1],+m[2]-1,+m[3]):null;};
@@ -68,8 +72,6 @@ const isOffice=()=>panel==="office"&&officeRole();
 const ROLES=[["manager","מנהל – הכל, כולל משתמשים"],["office","משרד – גישה מלאה"],["viewer","משרד – צפייה בלבד"],["field","שטח – פאנל שטח בלבד"],["contractor","קבלן – רק תיקים שהועברו אליו"]];
 // the server has already removed everything this user may not see
 const DAY=864e5;
-// finished jobs stay in the field panel, under their own tab
-const visibleRows=a=>a;
 // every step is judged on its own: done = green, the next one to handle = orange, the rest = grey
 const STEPS=[
  [r=>r.pvApproved||isUpg(r),r=>r.pvApproved?"PV אושר":isUpg(r)?"שדרוג – ללא PV":"ממתין ל-PV"],
@@ -102,8 +104,10 @@ async function assignPv(item,rid){
   if(item.file)data.pvFile=item.file;
   if(item.so&&!r.soNumber)data.soNumber=item.so;
   if(item.ac&&!r.acKw)data.acKw=item.ac;
-  if(await patch(rid,data)){
-    try{await db.collection("pvInbox").doc(item.id).update({matched:rid,matchedAt:now()});}catch(_){}
+  const it=inbox.find(x=>x.id===item.id),ops=[{op:"update",path:"clients/"+rid,data:{...data,updatedAt:now()},...(r._v?{ifVersion:r._v}:{})}];
+  if(it)ops.push({op:"update",path:"pvInbox/"+item.id,data:{matched:rid,matchedAt:now()},...(it._v?{ifVersion:it._v}:{})});
+  let ok=false;try{await db.batch(ops);ok=true;}catch(e){if(!e||e.code!=="conflict")toast("השמירה נכשלה – בדקו את החיבור ונסו שוב");}
+  if(ok){
     await notify("pv_"+item.id,{type:"pv",to:"anna",clientId:rid,text:"התקבל אישור PV ל"+(r.name||"לקוח")+" – אפשר להעביר לקבלן להצבה"});
   }
 }
@@ -119,9 +123,9 @@ async function notify(id,data){try{await db.collection("notifications").doc(id).
 
 /* ---------- writes ---------- */
 function toast(t){let e=document.getElementById("toastBox");if(!e){e=document.createElement("div");e.id="toastBox";e.setAttribute("role","status");e.style.cssText="position:fixed;bottom:18px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:#d32f2f;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25)";document.body.appendChild(e);}e.textContent=t;e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>{e.hidden=true;},4000);}
-async function patch(id,data){
+async function patch(id,data,quiet){
   try{await db.collection("clients").doc(id).update({...data,updatedAt:now()});return true;}
-  catch(err){toast(err&&err.code==="permission_denied"?"אין הרשאה לעדכן את השדה הזה":"השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}
+  catch(err){if(!quiet||err&&err.code==="permission_denied")toast(err&&err.code==="permission_denied"?"אין הרשאה לעדכן את השדה הזה":navigator.onLine===false?"אין קליטה – השינוי לא נשמר. נסו שוב כשהקליטה תחזור":"השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}
 }
 async function append(id,field,item){try{await db.doc("clients/"+id).append({[field]:[item],updatedAt:now()});return true;}catch(_){toast("השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}}
 const TYPES={"pdf":"application/pdf","jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png","webp":"image/webp","gif":"image/gif","heic":"image/heic","heif":"image/heif","doc":"application/msword","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","xls":"application/vnd.ms-excel","xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","dwg":"application/octet-stream","dxf":"application/octet-stream","skp":"application/octet-stream","zip":"application/zip","txt":"text/plain","csv":"text/csv"};
@@ -201,6 +205,11 @@ function renderReady(){
   $("readyList").innerHTML=R.length?R.map(r=>`<div class="alert rdyrow ${readySel.has(r.id)?"sel":""}" style="--c:var(--ok)">${w?`<input type="checkbox" class="rck" data-rsel="${esc(r.id)}" ${readySel.has(r.id)?"checked":""} aria-label="בחירת ${esc(r.name)}">`:""}<div class="t"><b>${LAMP}${esc(r.name)}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}</b><span>${esc(r.address||"")}${r.soNumber?" · "+esc(r.soNumber):""}${r.contractor?" · קבלן: "+esc(r.contractor):""}${r.installWhen?"":` · <b style="color:var(--bad);display:inline">${WHEN_ERR}</b>`}</span></div><div class="amid">${whenBtns(r)}${oldStepsHtml(r,w,true)}</div><button class="btn sm" type="button" data-send="${esc(r.id)}" ${w?"":"disabled"}>העברה לקבלן</button><button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button></div>`).join(""):`<div class="empty">אין כרגע תיקים מוכנים למסירה.</div>`;
 }
 let rConDraft="";document.addEventListener("input",e=>{if(e.target.id==="rCon")rConDraft=e.target.value;});
+let lastSend=null,lastPri=null;
+async function undoBulk(kind){const L=kind==="send"?lastSend:lastPri;if(!L||!L.length)return;
+  const ops=L.map(x=>({op:"update",path:(kind==="send"?"clients/":"pvInbox/")+x.id,data:x.prev}));
+  try{for(let i=0;i<ops.length;i+=50)await db.batch(ops.slice(i,i+50));if(kind==="send")lastSend=null;else lastPri=null;closeMini();say2(kind==="send"?"ההעברה לקבלן בוטלה":"הבקשה לשיוך בוטלה");}
+  catch(_){toast("הביטול נכשל – בדקו את החיבור ונסו שוב");}}
 async function sendReady(ids,con){
   const nm=await myName(),ok=[],bad=[],ops=[];
   for(const id of ids){const r=rows.find(x=>x.id===id);if(!r)continue;
@@ -208,10 +217,11 @@ async function sendReady(ids,con){
     ok.push(r);ops.push({op:"update",path:"clients/"+id,data:{sentToContractorAt:now(),sentToContractorBy:me&&me.id||null,sentToContractorByName:nm,contractor:con||r.contractor||"",updatedAt:now()}});}
   let fail=false;for(let i=0;i<ops.length;i+=50){try{await db.batch(ops.slice(i,i+50));}catch(_){fail=true;}}
   ok.forEach(r=>readySel.delete(r.id));
+  lastSend=fail?null:ok.map(r=>({id:r.id,prev:{sentToContractorAt:r.sentToContractorAt||null,sentToContractorBy:r.sentToContractorBy||null,sentToContractorByName:r.sentToContractorByName||"",contractor:r.contractor||""}}));
   mini(`<div class="shead"><h2>העברה לקבלן</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
     ${fail?`<p style="color:var(--bad)"><b>השמירה נכשלה</b> – בדקו את החיבור ונסו שוב.</p>`:ok.length?`<p style="color:var(--ok)"><b>הועברו ${ok.length}:</b> ${esc(ok.map(r=>r.name).join(", "))}${con?" · קבלן "+esc(con):""}</p>`:""}
     ${bad.length?`<p style="color:var(--bad)"><b>לא הועברו ${bad.length} – ${WHEN_ERR}:</b></p><ul>${bad.map(r=>`<li>${esc(r.name)} <button class="btn sm" type="button" data-open="${esc(r.id)}" data-closemini>תיק</button></li>`).join("")}</ul><p class="hint">לסמן "התקנה מידית" או "התקנה עתידית" ולהעביר שוב.</p>`:""}
-    <p class="hint">הסימון רק מתעד שהתיק הועבר. האפליקציה לא שולחת לקבלן כלום.</p>`,bad.length?"var(--bad)":"var(--ok)");
+    <p class="hint">הסימון רק מתעד שהתיק הועבר. האפליקציה לא שולחת לקבלן כלום.</p>${lastSend&&lastSend.length?`<div class="actions"><button class="btn sm" type="button" data-undosend>ביטול ההעברה (${lastSend.length})</button><span></span></div>`:""}`,bad.length?"var(--bad)":"var(--ok)");
   await HZ.pull().catch(()=>{});
 }
 /* ---------- office: PV orders without a file (קבוצת Pv) ---------- */
@@ -225,10 +235,11 @@ async function autoPri(ids){
   let fail=false;const ops=go.map(i=>({op:"update",path:"pvInbox/"+i.id,data:{priLookupAt:now(),priLookupBy:me&&me.id||null,autoFile:true}}));
   for(let k=0;k<ops.length;k+=50){try{await db.batch(ops.slice(k,k+50));}catch(_){fail=true;}}
   if(!fail)go.forEach(i=>inboxSel.delete(i.id));has.forEach(i=>inboxSel.delete(i.id));
+  lastPri=fail?null:go.map(i=>({id:i.id,prev:{priLookupAt:i.priLookupAt||null,priLookupBy:i.priLookupBy||null,autoFile:i.autoFile||null}}));
   mini(`<div class="shead"><h2>שיוך אוטומטי לפריוריטי</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
     ${has.length?`<p style="color:var(--g3)"><b>${has.length>1?"הזמנות כבר משויכות":"ההזמנה כבר משויכת"} – לא נדרש:</b> ${esc(has.map(i=>(i.name||"")+" ("+i.so+")").join(", "))}</p>`:""}
     ${wait.length?`<p class="hint"><b>כבר ממתינות לשיוך:</b> ${esc(wait.map(i=>i.name).join(", "))}</p>`:""}
-    ${fail?`<p style="color:var(--bad)"><b>השמירה נכשלה</b> – בדקו את החיבור ונסו שוב.</p>`:go.length?`<p style="color:var(--ok)"><b>${go.length} נשלחו לשיוך:</b> ${esc(go.map(i=>i.name).join(", "))}</p><p class="hint">החיפוש בפריוריטי מתבצע בסבב הסנכרון הקרוב (8:39, 13:39, 19:39 בימים א׳–ה׳). כשתימצא הזמנה ודאית ייפתח לה תיק עם מספר ההזמנה, והנתונים יושלמו מפריוריטי. תיק שכל הנתונים בו קיימים יופיע ב"מוכן למסירה".</p>`:""}`,"var(--g4)");
+    ${fail?`<p style="color:var(--bad)"><b>השמירה נכשלה</b> – בדקו את החיבור ונסו שוב.</p>`:go.length?`<p style="color:var(--ok)"><b>${go.length} נשלחו לשיוך:</b> ${esc(go.map(i=>i.name).join(", "))}</p><p class="hint">החיפוש בפריוריטי מתבצע בסבב הסנכרון הקרוב (8:39, 13:39, 19:39 בימים א׳–ה׳). כשתימצא הזמנה ודאית ייפתח לה תיק עם מספר ההזמנה, והנתונים יושלמו מפריוריטי. תיק שכל הנתונים בו קיימים יופיע ב"מוכן למסירה".</p><div class="actions"><button class="btn sm" type="button" data-undopri>ביטול הבקשה (${go.length})</button><span></span></div>`:""}`,"var(--g4)");
 }
 let itab="new";
 const measurers=()=>String(settings.measurers||"חגי").split(",").map(x=>x.trim()).filter(Boolean).map(x=>{const [n,ph]=x.split(":").map(y=>(y||"").trim());return{name:n,phone:ph||""};});
@@ -254,17 +265,6 @@ function renderInbox(){
       ${i.file&&i.file.id?`<button class="btn sm" type="button" ${bidAttr(i.file,"אישור PV")}>צפייה באישור</button>`:""}${w?`<button class="btn sm blue" type="button" data-newfile="${esc(i.id)}">פתיחת תיק</button><button class="btn sm" type="button" data-match="${esc(i.id)}">שיוך לתיק קיים</button><button class="btn sm" type="button" data-dismiss="${esc(i.id)}" title="לא רלוונטי להצבות">הסתרה</button>`:""}</div></div>`;}).join(""):`<div class="empty">${iw.length?"אין הזמנת PV שמתאימה לחיפוש.":itab==="sent"?"אין הזמנות שנשלחו למדידה.":"אין הזמנות PV ממתינות."}</div>`;
 }
 
-/* ---------- office: calendar ---------- */
-function weekStart(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-x.getDay());return x;}
-function renderCal(){
-  if(!$("cal"))return;
-  if(!calStart)calStart=weekStart(new Date());
-  const days=[],names=["א׳","ב׳","ג׳","ד׳","ה׳","ו׳","ש׳"],t=iso(new Date());
-  for(let i=0;i<7;i++){const d=new Date(calStart);d.setDate(d.getDate()+i);days.push(d);}
-  $("calLbl").textContent=fmtIso(iso(days[0]))+" – "+fmtIso(iso(days[6]));
-  $("cal").innerHTML=days.map((d,i)=>{const k=iso(d);const it=rows.filter(r=>r.execDate===k);
-    return `<div class="day ${k===t?"today":""}"><h4>${names[i]} ${d.getDate()}.${d.getMonth()+1}</h4>${it.map(r=>`<button type="button" data-open="${esc(r.id)}" title="${esc(r.name)}">${esc(r.name)}${r.contractor?" · "+esc(r.contractor):""}</button>`).join("")}</div>`;}).join("");
-}
 /* ---------- office: installation board (לוח התקנות) ---------- */
 const IST=[["planned","מתוכנן","#64748b"],["ready","מוכנות כספית / הוזמן ציוד","#f08a00"],["inprogress","בתהליך התקנה","#8b3fd9"],["done","התקנה הסתיימה","#16a34a"],["nofunding","אין מימון","#d32f2f"]];
 const ISC=Object.fromEntries(IST.map(x=>[x[0],{l:x[1],c:x[2]}]));
@@ -394,7 +394,8 @@ function renderList(){
   $("listSum").textContent=vis.length+" תיקים"+(isOffice()&&stageF!=="all"?" · לחיצה נוספת על השלב מבטלת את הסינון":"");
   if(!vis.length){$("list").innerHTML=`<div class="empty">${rows.length?"אין תיקים שמתאימים לסינון.":"עדיין אין תיקים."}</div>`;return;}
   if(!isOffice()){$("list").innerHTML=vis.map(fieldCard).join("");return;}
-  $("list").innerHTML=vis.map(r=>{
+  const LIM=listAll||words.length?vis.length:40,more=vis.length-LIM;
+  $("list").innerHTML=vis.slice(0,LIM).map(r=>{
     const s=SC[stage(r)],L=curLay(r),m=missing(r),nav=wazeUrl(r);
     const field=!isOffice();
     return `<article class="card" style="--c:${s.c}">
@@ -418,12 +419,21 @@ function renderList(){
         ${field&&nav?`<a class="btn sm" href="${esc(nav)}" target="_blank" rel="noopener">ניווט</a>`:""}
         ${field?`<button class="btn sm" type="button" data-open="${esc(r.id)}" data-jump="report">${r.preRoof&&r.preRoof.at?"✓ דוח טרום־גג":"דוח טרום־גג"}</button>`:""}
         ${r.phone&&telHref(r.phone)?`<a class="btn sm" href="${telHref(r.phone)}" dir="ltr">${esc(r.phone)}</a>`:""}
-      </div></article>`;}).join("");
+      </div></article>`;}).join("")+(more>0?`<button class="btn" type="button" data-listall style="grid-column:1/-1">הצגת כל ${vis.length} התיקים (עוד ${more})</button>`:"");
 }
+let listAll=false;
 // news from the server is drawn once, and never between press and release (the press would be lost)
 let soon=false,press=0;addEventListener("pointerdown",()=>{press=Date.now();},true);for(const ev of["pointerup","pointercancel"])addEventListener(ev,()=>setTimeout(()=>{press=0;},30),true);
-const drawSoon=()=>{if(press&&Date.now()-press<1500){setTimeout(drawSoon,60);return;}soon=false;if(role)renderAll();},renderSoon=()=>{if(soon)return;soon=true;queueMicrotask(drawSoon);};
-function renderAll(){renderPanelSwitch();renderPipe();if(isOffice()){renderReady();renderAlerts();renderInbox();renderCal();renderBoard();}renderList();if(openId&&!sheetFocused())renderFile();}
+// what changed decides what is drawn again: a change on the installation board does not redraw the list of files
+let dirty=new Set();
+const drawSoon=()=>{if(press&&Date.now()-press<1500){setTimeout(drawSoon,60);return;}soon=false;const d=dirty;dirty=new Set();if(!role)return;
+  try{
+  if(d.has("clients")||!isOffice()){renderAll();return;}
+  renderPipe();if(d.has("inbox")){renderInbox();renderAlerts();}if(d.has("notifs"))renderAlerts();if(d.has("installs"))renderBoard();
+  if(openId&&!sheetFocused()&&(d.has("installs")||d.has("notifs")))renderFile();if($("q").value.trim())renderQRes();
+  }catch(e){console.error(e);logErr(e&&e.stack||e,"render");}},
+  renderSoon=k=>{dirty.add(k||"clients");if(soon)return;soon=true;queueMicrotask(drawSoon);};
+function renderAll(){renderPanelSwitch();renderPipe();if(isOffice()){renderReady();renderAlerts();renderInbox();renderBoard();}renderList();if(openId&&!sheetFocused())renderFile();}
 const sheetFocused=()=>{const a=document.activeElement;return a&&$("fileSheet").contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName);};
 
 /* ---------- file (תיק) ---------- */
@@ -600,7 +610,19 @@ const FD={};                                   // what this phone typed and the 
 const fdOf=id=>FD[id]||(FD[id]={ef:{},pre:{},photos:[]});
 const efNow=r=>({...(r.entryForm||{}),...fdOf(r.id).ef});
 const preNow=r=>{const p=r.preRoof||{},d=fdOf(r.id).pre;return{...p,...d,items:{...(p.items||{}),...(d.items||{})}};};
-const efSend=r=>patch(r.id,{entryForm:efNow(r)}),preSend=r=>patch(r.id,{preRoof:preNow(r)});
+// no signal on the roof: what was marked stays on the phone (also after closing the app) and is sent when the signal is back
+const FDK=()=>"hz_fd_"+(me&&me.id||"");
+function fdSave(){try{const keep={};for(const [id,d] of Object.entries(FD))if(d.pending)keep[id]={ef:d.ef,pre:d.pre,pending:d.pending};localStorage.setItem(FDK(),JSON.stringify(keep));}catch(_){}}
+function fdLoad(){try{const x=JSON.parse(localStorage.getItem(FDK())||"{}");for(const [id,d] of Object.entries(x))FD[id]={ef:d.ef||{},pre:d.pre||{},photos:[],pending:d.pending||1};}catch(_){}}
+async function fdSend(r,what){const D=fdOf(r.id),up={};if(what!=="pre"&&Object.keys(D.ef).length)up.entryForm=efNow(r);if(what!=="ef"&&(Object.keys(D.pre).length))up.preRoof=preNow(r);
+  if(!Object.keys(up).length)return true;const ok=await patch(r.id,up,true);
+  if(ok){if(D.pending){delete D.pending;fdSave();}}else{D.pending=now();fdSave();toast(navigator.onLine===false?"אין קליטה – הסימונים נשמרו בטלפון ויישלחו כשהקליטה תחזור":"השמירה נכשלה – הסימונים נשמרו בטלפון וננסה שוב");}
+  return ok;}
+const efSend=r=>fdSend(r,"ef"),preSend=r=>fdSend(r,"pre");
+let fdBusy=false;
+async function fdRetry(){if(fdBusy||!db||!W()||navigator.onLine===false)return;fdBusy=true;
+  try{for(const [id,d] of Object.entries(FD)){if(!d.pending)continue;const r=rows.find(x=>x.id===id);if(r)await fdSend(r);}}finally{fdBusy=false;}}
+addEventListener("online",()=>setTimeout(fdRetry,1500));
 function chkPhotos(r,k){const ef=efNow(r),rep=(r.reportPhotos||[]).filter(p=>p&&p.id&&p.item===k);
   return k==="panel"?[...efPhList(ef,"panelPhotos"),...rep]:k==="meter"?[...efPhList(ef,"meterPhoto"),...rep]:k==="prod"?efPhList(ef,"prodMeterPhoto"):rep;}
 function siteMissing(r){const P=preNow(r),ef=efNow(r),m=[],U=isUpg(r),left=CHECK.filter(([k])=>!(P.items||{})[k]).length;
@@ -625,7 +647,7 @@ function fieldCard(r){
   const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),L=curLay(r),c=d?"var(--ok)":siteDone(r)||L?"var(--g2)":"var(--sun)";
   const noTel=!tel&&!d;
   return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
-    ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}
+    ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}${FD[r.id]&&FD[r.id].pending?`<p class="hint" style="margin:0;color:var(--bad)">⏳ סימונים שמורים בטלפון ממתינים לקליטה</p>`:""}
     ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}</div>`:""}
     <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
     <div class="f3"><button class="btn primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button>
@@ -707,9 +729,8 @@ function submitData(r){const ef=efNow(r),P=preNow(r),t=now(),c=curLay(r)||{};
   ef.mainPanel=P.items.panel==="issue"?"לא תקין":P.items.panel==="ok"?"תקין":ef.mainPanel||"";ef.notes=P.notes||"";
   if(c.panelType)ef.panelType=c.panelType;if(c.inverter||r.inverter)ef.inverterType=c.inverter||r.inverter;
   Object.assign(ef,{savedAt:t,submittedAt:t,submittedBy:me.id});
-  if(isOfficeUser()){ef.snapshot={...Object.fromEntries(EF_AUTO.map(([k,,,src])=>[k,efAutoVal(r,src)])),...Object.fromEntries(EF_SITE.map(([k])=>[k,ef[k]??""])),panelPhotos:efPhList(ef,"panelPhotos").length,meterPhoto:!!efPhList(ef,"meterPhoto").length,prodMeterPhoto:!!efPhList(ef,"prodMeterPhoto").length};}
+  if(officeRole()){ef.snapshot={...Object.fromEntries(EF_AUTO.map(([k,,,src])=>[k,efAutoVal(r,src)])),...Object.fromEntries(EF_SITE.map(([k])=>[k,ef[k]??""])),panelPhotos:efPhList(ef,"panelPhotos").length,meterPhoto:!!efPhList(ef,"meterPhoto").length,prodMeterPhoto:!!efPhList(ef,"prodMeterPhoto").length};}
   return{entryForm:ef,preRoof:{...P,at:t,by:me.id}};}
-const isOfficeUser=()=>officeRole();
 document.addEventListener("change",async e=>{const i=e.target.closest("[data-fef],[data-fpre]");if(!i||!openId||!W())return;const r=rows.find(x=>x.id===openId);if(!r)return;
   if(i.dataset.fef){fdOf(r.id).ef[i.dataset.fef]=i.value.trim();await efSend(r);}else{fdOf(r.id).pre[i.dataset.fpre]=i.value;await preSend(r);}});
 document.addEventListener("click",async e=>{
@@ -719,7 +740,7 @@ document.addEventListener("click",async e=>{
   if((b=q("[data-fyn]"))){fdOf(id).ef.prodMeter=b.dataset.fyn;renderFile();await efSend(r);return;}
   if((b=q("[data-fph]"))){const k=b.dataset.fph;if(!busy["f_"+k])pickMany(fs=>addFieldPhotos(id,k,fs));return;}
   if((b=q("[data-fsite]"))){const m=siteMissing(r);if(m.length){toast("הטופס עוד לא הוגש – חסרים פרטים");$("fSiteMsg").textContent="לפני ההגשה חסר: "+m.join(", ")+".";$("fSiteMsg").style.color="var(--bad)";return;}
-    b.disabled=true;if(await patch(id,submitData(r))){delete FD[id];try{await db.collection("clients/"+id+"/entryLog").add({at:now(),by:me.id,action:"submit",changes:{}});}catch(_){}
+    b.disabled=true;if(await patch(id,submitData(r))){delete FD[id];fdSave();try{await db.collection("clients/"+id+"/entryLog").add({at:now(),by:me.id,action:"submit",changes:{}});}catch(_){}
       await notify("ef_"+id+"_"+now(),{type:"entryForm",to:"anna",clientId:id,text:"הוגש טופס כניסה לאתר – "+(r.name||"")});await HZ.pull().catch(()=>{});}renderFile();return;}
   if(q("[data-fcon]")){if(CON_ENABLED)showConstructor(id);return;}
   if(q("[data-fnew]")){fEditLay=!fEditLay;fLayFile=null;fLay={};renderFile();return;}
@@ -735,7 +756,7 @@ document.addEventListener("click",async e=>{
   if((b=q("[data-fdone]"))){const m=[...(siteDone(r)?[]:["טופס כניסה לאתר לא הוגש"]),...(!curLay(r)?["לא הועלתה הצבה"]:curLay(r).status!=="approved"?["ההצבה טרם אושרה ע״י הלקוח"]:[])];
     $("fDoneBox").innerHTML=m.length?`<p style="color:var(--bad);margin:10px 0 6px"><b>שימו לב:</b> ${esc(m.join(", "))}.</p><button class="btn danger fwide" type="button" data-fdoneyes>לדווח סיום בכל זאת</button>`:`<p style="margin:10px 0 6px">לדווח שהעבודה אצל ${esc(r.name)} הסתיימה ולהחזיר את התיק למשרד?</p><button class="btn ok fwide" type="button" data-fdoneyes>כן, העבודה הסתיימה</button>`;return;}
   if((b=q("[data-fdoneyes]"))){b.disabled=true;const up={workDoneAt:now(),workDoneByName:myNm};if(siteDone(r))Object.assign(up,submitData(r));
-    if(await patch(id,up)){delete FD[id];await notify("done_"+id+"_"+now(),{type:"workDone",to:"anna",clientId:id,text:"תיק לקוח חזר – "+(r.name||"")+". העבודה הסתיימה"});await HZ.pull().catch(()=>{});renderFile();}else b.disabled=false;return;}
+    if(await patch(id,up)){delete FD[id];fdSave();await notify("done_"+id+"_"+now(),{type:"workDone",to:"anna",clientId:id,text:"תיק לקוח חזר – "+(r.name||"")+". העבודה הסתיימה"});await HZ.pull().catch(()=>{});renderFile();}else b.disabled=false;return;}
   if(q("[data-fundo]")){if(await patch(id,{workDoneAt:null,workDoneByName:null})){await HZ.pull().catch(()=>{});renderFile();}return;}
 });
 
@@ -748,9 +769,8 @@ function priState(r){ // what the office sees about the Priority update of a ret
     if(ran>=asked&&!r.priorityError)return{k:"new",t:"עדכון מהשטח בתיק שחזר",s:`${left} קבצים חדשים עוד לא בפריוריטי`};
     if(ran>=asked&&r.priorityError)return{k:"err",t:"העדכון בפריוריטי לא הושלם",s:r.priorityError};
     return{k:"wait",t:"ממתין להעלאה לפריוריטי",s:`${left} קבצים יעלו להזמנה ${r.soNumber} בסבב הקרוב (8:39, 13:39, 19:39 בימים א׳–ה׳)`};}
-  return{k:"new",t:"תיק לקוח חזר",s:`${r.workDoneByName?esc2(r.workDoneByName)+" דיווח":"דווח"} סיום עבודה ${fmtD(doneAt(r))}`};
+  return{k:"new",t:"תיק לקוח חזר",s:`${r.workDoneByName?String(r.workDoneByName)+" דיווח":"דווח"} סיום עבודה ${fmtD(doneAt(r))}`};
 }
-const esc2=s=>String(s||"");
 const priBtn=(r,s)=>W()&&s.k!=="ok"&&s.k!=="wait"?`<button class="btn sm primary" type="button" data-pri="${esc(r.id)}">עדכן פריוריטי</button>`:"";
 async function askPriority(id){const r=rows.find(x=>x.id===id);if(!r)return;
   if(!await patch(id,{priorityRequestedAt:now()}))return;
@@ -854,7 +874,7 @@ function efText(r){const f=efValues(r);return["טופס מתקן – טרם בי
 // אזור "תשלום והערות" בתבנית טופס המרכז: מ־80% עד 97.5% מגובה העמוד הראשון, לכל הרוחב
 const MZ_HIDE=[.802,.975];
 let mzBusy=null;const mzTried=new Set();
-async function merkazToField(r){
+async function merkazToField(r,force){
   const f=r.merkazFile;if(!f||!f.id)return;mzBusy=r.id;if(openId===r.id)renderFile();
   try{
     const url=await HZ.url(f.id);if(!url)throw new Error("url");
@@ -868,9 +888,10 @@ async function merkazToField(r){
     x.fillStyle="#475569";x.font=`700 ${Math.round(c.width/28)}px Heebo, Arial, sans-serif`;x.textAlign="center";x.textBaseline="middle";x.direction="rtl";x.fillText("פרטי תשלום – מוסתר",c.width/2,(y0+y1)/2);
     const blob=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("blob")),"image/jpeg",.88));
     const u=await assets.upload(blob,{type:"image/jpeg"});
-    await patch(r.id,{merkazFieldFile:{id:u.id,name:"טופס מרכז ללא מחירים - "+(r.name||"")+".jpg",type:"image/jpeg",size:u.sizeBytes||blob.size,at:now(),src:f.id},merkazFieldError:null});
+    const cur=rows.find(x=>x.id===r.id)||r;if(cur.merkazFieldFile&&cur.merkazFieldFile.src===f.id&&!force)return; // another office screen made it meanwhile
+    await db.batch([{op:"update",path:"clients/"+r.id,data:{merkazFieldFile:{id:u.id,name:"טופס מרכז ללא מחירים - "+(r.name||"")+".jpg",type:"image/jpeg",size:u.sizeBytes||blob.size,at:now(),src:f.id},merkazFieldError:null,updatedAt:now()},...(cur._v?{ifVersion:cur._v}:{})}]).catch(e=>{if(!e||e.code!=="conflict")throw e;});
   }catch(e){await patch(r.id,{merkazFieldError:"לא ניתן להכין עותק לשטח מהקובץ הזה ("+fmtD(now())+")"});}
-  mzBusy=null;if(openId===r.id)renderFile();
+  finally{mzBusy=null;}if(openId===r.id)renderFile();
 }
 // במשרד, ברקע: כל טופס מרכז שאין לו עדיין עותק לשטח
 let mzRun=false;
@@ -1103,20 +1124,6 @@ async function saveMyPassword(p){
   if(a.length<8){m.textContent=UERR.weak_password;return false;}if(a!==b){m.textContent="הסיסמאות לא זהות";return false;}
   const e=await HZ.setPassword(a);m.textContent=e?(/different|same/i.test(e.message)?"צריך לבחור סיסמה שונה מהקודמת":"ההחלפה נכשלה, נסו שוב"):"הסיסמה הוחלפה";return !e;
 }
-/* ייבוא חד־פעמי: data.json + הקבצים. אפשר לחזור עליו – מה שכבר קיים לא נדרס */
-async function importFiles(fs){
-  const m=$("impMsg"),log=t=>{m.textContent=t;};let ok=0,dup=0,bad=[];
-  try{
-    const dj=fs.find(f=>f.name==="data.json"),files=fs.filter(f=>/^[0-9a-f]{32}(\.|$)/.test(f.name));
-    for(const f of files){const id=f.name.slice(0,32),type=TYPES[(f.name.split(".")[1]||"").toLowerCase()]||f.type||"application/octet-stream";
-      try{await HZ.putFile(id,f,type);ok++;}catch(e){if(e.exists)dup++;else bad.push(f.name);}log(`קבצים: ${ok+dup+bad.length} מתוך ${files.length}`);}
-    let n=0,skip=0;
-    if(dj){const all=JSON.parse(await dj.text()).docs;await HZ.pull();
-      const fresh=[];for(const d of all){if((await db.doc(d.path).get()).exists)skip++;else fresh.push({op:"set",path:d.path,data:d.data});}
-      for(let i=0;i<fresh.length;i+=50){await db.batch(fresh.slice(i,i+50));n+=Math.min(50,fresh.length-i);log(`רשומות: ${n} מתוך ${fresh.length}`);}}
-    log(`הסתיים. ${dj?`רשומות חדשות: ${n}, כבר היו: ${skip}. `:""}קבצים חדשים: ${ok}, כבר היו: ${dup}${bad.length?`. נכשלו ${bad.length}: ${bad.slice(0,3).join(", ")}`:""}.`);
-  }catch(e){log("הייבוא נעצר: "+(e.message||"תקלה")+". אפשר להריץ שוב – מה שכבר נכנס לא ייכנס פעמיים.");}
-}
 let conTplDraft=null;const conTplOk=()=>!!((settings.constructorTemplate&&settings.constructorTemplate.id)||conTplDraft);
 function showSettings(){conTplDraft=null;
   mini(`<div class="shead"><h2>הגדרות</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
@@ -1131,8 +1138,9 @@ function showSettings(){conTplDraft=null;
       <div class="linkrow">${settings.constructorTemplate&&settings.constructorTemplate.id?fileLink(settings.constructorTemplate,"טופס ריק חתום"):'<span class="tag miss">טרם צורף טופס ריק חתום</span>'}${role==="manager"?`<button class="btn sm" type="button" id="sConTpl">${settings.constructorTemplate?"החלפת הטופס":"📎 צירוף טופס ריק חתום"}</button><span class="hint" id="sConTplL"></span>`:""}</div>
       <label class="ck ${CON_ENABLED&&conTplOk()?"":"off"}" style="margin-top:8px"><input type="checkbox" id="sConAuto" ${settings.constructorAuto?"checked":""} ${CON_ENABLED&&conTplOk()&&role==="manager"?"":"disabled"}> מצב שליחה אוטומטית – דוח קונסטרוקטור</label>
       <p class="hint" style="margin:4px 0 0">${CON_ENABLED?(conTplOk()?"רק נדב יכול להפעיל או לכבות.":"כבוי. יופעל אחרי צירוף הטופס החתום."):"האפשרות עוד לא פעילה – תופעל בהוראת נדב."} המיילים עצמם יוצאים רק כששליחת המיילים בסבב הסנכרון פעילה.</p></div>
-  </div><div class="actions">${role==="manager"?`<button class="btn sm" type="button" id="impBtn">ייבוא נתונים מהאפליקציה הקודמת</button><input type="file" id="impFiles" multiple hidden>`:"<span></span>"}<button class="btn primary" type="button" id="sSave">שמירה</button></div><p class="hint" id="impMsg" role="status"></p>`);
-  if($("impBtn")){$("impBtn").onclick=()=>$("impFiles").click();$("impFiles").onchange=e=>importFiles([...e.target.files]);}
+  </div>${role==="manager"?`<div class="conbox" style="margin-top:12px"><b>תקלות אחרונות במכשירים</b> <button class="btn sm" type="button" id="sErr">הצגה</button><div id="sErrL"></div></div>`:""}
+  <div class="actions"><span></span><button class="btn primary" type="button" id="sSave">שמירה</button></div>`);
+  if($("sErr"))$("sErr").onclick=async()=>{const L=$("sErrL");L.textContent="טוען…";try{const e=await HZ.errorsRecent();L.innerHTML=e.length?`<ul class="elog" style="list-style:none;padding:0;margin:6px 0 0">${e.map(x=>`<li><b>${fmtD(Date.parse(x.at))} ${new Date(x.at).toTimeString().slice(0,5)}</b> · ${esc(x.name||"")} (${esc(x.role||"")}) · ${esc(x.place||"")} · ${esc(x.ver||"")}<br><span dir="ltr" style="font-size:12px;overflow-wrap:anywhere">${esc(String(x.msg).slice(0,240))}</span></li>`).join("")}</ul>`:'<p class="hint">אין תקלות ב-60 הימים האחרונים.</p>';}catch(_){L.textContent="לא ניתן לטעון כרגע";}};
   if($("sConTpl"))$("sConTpl").onclick=()=>pick(".pdf,image/*,.doc,.docx",async f=>{$("sConTplL").textContent="מעלה…";try{conTplDraft=await upload(f);$("sConTplL").textContent=f.name+" – יישמר בלחיצה על שמירה";const c=$("sConAuto");if(c&&role==="manager"&&CON_ENABLED)c.disabled=false;}catch(er){$("sConTplL").textContent=(er&&er.msg)||"ההעלאה נכשלה";}});
 }
 
@@ -1142,16 +1150,13 @@ document.addEventListener("click",async e=>{
   const fs=t.closest("[data-fseg]");if(fs){stageF=fs.dataset.fseg;renderPipe();renderList();return;}
   const pr=t.closest("[data-pri]");if(pr&&isOffice()&&W()){await askPriority(pr.dataset.pri);return;}
   const pb=t.closest("[data-panel]");if(pb){if(!officeRole())return;panel=pb.dataset.panel;try{localStorage.setItem("hz_panel",panel);}catch(_){}stageF="all";renderAll();return;}
-  const ps=t.closest("[data-stage]");if(ps){stageF=stageF===ps.dataset.stage?"all":ps.dataset.stage;renderAll();$("listTitle").scrollIntoView({behavior:"smooth",block:"start"});return;}
+  const ps=t.closest("[data-stage]");if(ps){listAll=false;stageF=stageF===ps.dataset.stage?"all":ps.dataset.stage;renderAll();$("listTitle").scrollIntoView({behavior:"smooth",block:"start"});return;}
   if(t.closest("[data-closemini]")&&!t.closest("[data-open]")){closeMini();return;}
   const op=t.closest("[data-open]");if(op){if(op.hasAttribute("data-closemini"))closeMini();openFile(op.dataset.open,op.dataset.jump);return;}
   if(t.closest("[data-close]")){closeFile();return;}
   if(t===$("fileDlg")){closeFile();return;}
   if(t===$("miniDlg")){closeMini();return;}
   if(t.id==="bellBtn"||t.closest("#bellBtn")){showBell();return;}
-  if(t.id==="calPrev"){calStart.setDate(calStart.getDate()-7);renderCal();return;}
-  if(t.id==="calNext"){calStart.setDate(calStart.getDate()+7);renderCal();return;}
-  if(t.id==="calNow"){calStart=weekStart(new Date());renderCal();return;}
   if(t.id==="bPrev"){bMonth=new Date(bMonth.getFullYear(),bMonth.getMonth()-1,1);renderBoard();return;}
   if(t.id==="bNext"){bMonth=new Date(bMonth.getFullYear(),bMonth.getMonth()+1,1);renderBoard();return;}
   if(t.id==="bNow"){bMonth=null;renderBoard();return;}
@@ -1162,6 +1167,7 @@ document.addEventListener("click",async e=>{
   const bfi=t.closest("[data-bfilt]");if(bfi){const k=bfi.dataset.k,v=bfi.dataset.bfilt;bFilt[k]=v==="__all"||bFilt[k]===v?null:v;bMenuK=null;renderBoard();return;}
   if(t.closest("[data-bfclear]")){bFilt={};bSort={k:null,dir:1};renderBoard();return;}
   if(bMenuK&&!t.closest("#bMenu")){bMenuK=null;if($("bMenu"))$("bMenu").hidden=true;}
+  if(t.closest("[data-listall]")){listAll=true;renderList();return;}
   const ih=t.closest("[data-ihit]");if(ih){goInbox(ih.dataset.ihit);return;}
   const ib=t.closest("[data-inst]");if(ib){showInstall(ib.dataset.inst);return;}
   if(t.closest("[data-closedoc]")||t===$("docDlg")){closeDoc();return;}
@@ -1185,6 +1191,8 @@ document.addEventListener("click",async e=>{
   if(t.id==="acSave"){await saveMyPassword("ac");return;}
   if(t.id==="usrBtn"){showUsers();return;}
   if(!W())return;
+  if(t.closest("[data-undosend]")&&isOffice()){await undoBulk("send");return;}
+  if(t.closest("[data-undopri]")&&isOffice()){await undoBulk("pri");return;}
   const rse=t.closest("[data-rsel]");if(rse){rse.checked?readySel.add(rse.dataset.rsel):readySel.delete(rse.dataset.rsel);renderReady();return;}
   const rsa=t.closest("[data-rsall]");if(rsa){const R=rows.filter(isReady);if(rsa.checked)R.forEach(r=>readySel.add(r.id));else readySel.clear();renderReady();return;}
   const rsd=t.closest("[data-rsend]");if(rsd&&isOffice()){if(!readySel.size)return;rsd.disabled=true;await sendReady([...readySel],($("rCon")||{}).value?.trim()||"");return;}
@@ -1217,7 +1225,7 @@ document.addEventListener("click",async e=>{
   if(t.closest("[data-manundo]")&&isOffice()){await patch(openId,{manualOk:null});return;}
   const pd=t.closest("[data-prod]");if(pd&&isOffice()){const r=rows.find(x=>x.id===openId),v=pd.dataset.prod==="true";await patch(openId,{hasProdMeter:r&&r.hasProdMeter===v?null:v});return;}
   if(t.closest("[data-prinow]")){await askPriority(openId);return;}
-  if(t.closest("[data-mzmake]")&&isOffice()){const r=rows.find(x=>x.id===openId);if(r&&!mzBusy)await merkazToField(r);return;}
+  if(t.closest("[data-mzmake]")&&isOffice()){const r=rows.find(x=>x.id===openId);if(r&&!mzBusy)await merkazToField(r,true);return;}
   if(t.closest("[data-pvok]")){await patch(openId,{pvApproved:true,pvAt:now()});const r=rows.find(x=>x.id===openId);await notify("pvman_"+openId+"_"+now(),{type:"pv",to:"anna",clientId:openId,text:"PV סומן כמאושר ל"+(r?.name||"")+" – אפשר להעביר לקבלן",read:true});return;}
   if(t.closest("[data-pvundo]")){await patch(openId,{pvApproved:false,pvAt:null});return;}
   const up=t.closest("[data-up]");if(up&&assets){const k=up.dataset.up,r=rows.find(x=>x.id===openId),id=openId;
@@ -1384,15 +1392,15 @@ $("gateBox").addEventListener("submit",async e=>{e.preventDefault();
 function begin(){
   document.body.classList.remove("locked");
   if(!officeRole())panel="field";else if(panel!=="field"&&panel!=="office")panel="office";
-  stageF="all";$("loadNote").hidden=false;$("loadNote").textContent="טוען את התיקים…";
+  stageF="all";$("loadNote").hidden=false;$("loadNote").textContent="טוען את התיקים…";fdLoad();
   $("roNote").hidden=canWrite!==false;renderAll();
-  const all=s=>s.docs.map(x=>({id:x.id,...x.data()})),on=(q,f)=>subs.push(q.onSnapshot(f));
-  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s);rows=visibleRows(allRows);$("loadNote").hidden=true;renderSoon();if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();setTimeout(()=>{merkazQueue();constructorQueue();},2500);});
+  const all=s=>s.docs.map(x=>({id:x.id,...x.data(),_v:x.version})),on=(q,f)=>subs.push(q.onSnapshot(f));
+  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s);rows=allRows;$("loadNote").hidden=true;renderSoon("clients");if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();setTimeout(()=>{merkazQueue();constructorQueue();fdRetry();},2500);});
   if(officeRole()){
     on(db.doc("settings/main"),s=>{settings=s.exists?{...s.data()}:{};});
-    on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon();autoMatch();});
-    on(db.collection("notifications"),s=>{notifs=all(s);renderSoon();});
-    on(db.collection("installs"),s=>{installs=all(s);renderSoon();});
+    on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon("inbox");autoMatch();});
+    on(db.collection("notifications"),s=>{notifs=all(s);renderSoon("notifs");});
+    on(db.collection("installs"),s=>{installs=all(s);renderSoon("installs");});
   }
   HZ.start(async pw=>{end();await HZ.signOut();role=null;gate(pw?"login":"blocked",pw?"הוגדרה לכם סיסמה חדשה. להיכנס איתה.":"");}).catch(()=>{$("loadNote").textContent="הנתונים לא נטענו. בדקו את החיבור לאינטרנט – המערכת תנסה שוב לבד.";});
 }
