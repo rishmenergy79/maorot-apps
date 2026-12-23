@@ -11,7 +11,8 @@ const STAGES=[
  {k:"approved",l:"הצבה אושרה",c:"var(--g5)"},
  {k:"scheduled",l:"נקבע ביצוע",c:"var(--g6)"},
  {k:"done",l:"חזר מהשטח",c:"var(--ok)"},
- {k:"incomplete",l:"חסר בתיק",c:"var(--g4)"}];
+ {k:"incomplete",l:"חסר בתיק",c:"var(--g4)"},
+ {k:"pool",l:"מאגר – טרם שובץ",c:"var(--g1)"}];
 const SC=Object.fromEntries(STAGES.map(s=>[s.k,s]));
 const CHECK=[["leaks","איטום הגג / נזילות קיימות"],["roofDamage","רעפים או משטח גג שבורים"],["panel","לוח חשמל ראשי תקין"],["grounding","הארקה קיימת ותקינה"],["meter","מיקום מונה / מונה ייצור"],["inverterSpot","מקום להתקנת ממיר"],["cableRoute","תוואי כבילה"],["access","גישה לגג (סולם / פתח)"],["shading","הצללות"]];
 const INV=["SolarEdge","SolarEdge היברידי","SolarEdge + NEXIS","GoodWe","Huawei","Sungrow","אחר"];
@@ -56,14 +57,16 @@ const readyMissing=r=>READY_REQ.filter(x=>!x[1](r)&&!(r.manualOk&&MAN_SKIP.inclu
 const isReady=r=>!!(isUpg(r)||r.pvApproved||r.manualOk||admNoPv(r))&&!r.sentToContractorAt&&!readyMissing(r).length;
 async function myName(){try{const ps=me&&me.id&&window.__user?await window.__user.profiles([me.id]):null;return ps&&ps[me.id]&&ps[me.id].name||"";}catch(_){return"";}}
 const LAMP='<span class="lamp" title="מוכן להעברה לקבלן" aria-label="מוכן להעברה לקבלן"></span>';
+// תיק שנקלט מדוח הרישוי של פריוריטי נשאר במאגר עד שכל חומרי "מוכן לקבלן" קיימים בו (המשימה המתוזמנת משלימה אותם מפריוריטי), או עד שמשבצים אותו בלוח ההתקנות / מעבירים אותו לקבלן
+const inPool=r=>{if(!r.importedFrom||r.sentToContractorAt||r.execDate||r.workDoneAt)return false;if(!readyMissing(r).length)return false;let L=[];try{L=installs;}catch(_){}return !L.some(i=>i.clientId===r.id||(r.soNumber&&i.soNumber===r.soNumber));};
 function stage(r){
   if(r.workDoneAt)return"done";
   if(r.execDate)return"scheduled";
   const L=curLay(r);
   if(L&&L.status==="approved")return"approved";
   if(r.sentToContractorAt)return"layout";
-  if(isUpg(r)||r.pvApproved||r.manualOk||admNoPv(r))return"ready";
-  return"new";
+  if(isUpg(r)||r.pvApproved||r.manualOk||admNoPv(r))return inPool(r)?"pool":"ready";
+  return inPool(r)?"pool":"new";
 }
 const W=()=>canWrite!==false&&!!db;
 let role=null,acc=null,allRows=[],accList=[],reqList=[],uNames={},subs=[];
@@ -81,7 +84,7 @@ const STEPS=[
  [r=>r.execDate,()=>"נקבע ביצוע"],
  [r=>r.workDoneAt,()=>"העבודה הסתיימה"]];
 function stepsHtml(r,small){let next=true;return `<div class="steps${small?" sm":""}">${STEPS.map(([f,l])=>{const ok=!!f(r),cls=ok?"ok":next?"now":"";if(!ok)next=false;return `<span class="${cls}">${ok?"✓ ":""}${l(r)}</span>`;}).join("")}</div>`;}
-const inField=r=>stage(r)!=="new"||!!r.measurer;
+const inField=r=>{const s=stage(r);return (s!=="new"&&s!=="pool")||!!r.measurer;};
 
 /* ---------- matching ---------- */
 const norm=s=>String(s||"").replace(/["'״׳\-–(),.]/g," ").replace(/\b(משפחת|מושב|קיבוץ|רחוב|רח)\b/g," ").replace(/\s+/g," ").trim();
@@ -145,7 +148,7 @@ async function withBusy(key,fn){busy[key]=true;renderFile();try{await fn();}catc
 /* ---------- header / pipeline ---------- */
 function renderPipe(){
   const cnt={};STAGES.forEach(s=>cnt[s.k]=0);
-  rows.forEach(r=>{cnt[stage(r)]++;if(missing(r).length)cnt.incomplete++;});
+  rows.forEach(r=>{const s=stage(r);cnt[s]++;if(s!=="pool"&&missing(r).length)cnt.incomplete++;});
   if(!isOffice()){const o=rows.filter(r=>inField(r)),n=o.filter(doneAt).length;if(stageF!=="done")stageF="all";
     $("pipe").innerHTML=`<div class="seg fseg" role="group" aria-label="סינון תיקים">${[["all","לביצוע",o.length-n],["done","הסתיימו",n]].map(([k,l,c])=>`<button type="button" data-fseg="${k}" aria-pressed="${stageF===k}">${l} (${c})</button>`).join("")}</div>`;
     $("bellN").hidden=true;$("bellBtn").hidden=true;return;}
@@ -385,8 +388,8 @@ function renderList(){
   const words=qWords();
   let vis=rows.filter(r=>!words.length||hasAll(hayClient(r),words));
   if(!isOffice()&&!words.length)vis=vis.filter(inField);
-  if(words.length){}else if(!isOffice())vis=vis.filter(r=>!!doneAt(r)===(stageF==="done"));else if(stageF==="incomplete")vis=vis.filter(r=>missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
-  const ord={ready:0,approved:1,layout:2,scheduled:3,new:4,done:5};
+  if(words.length){}else if(!isOffice())vis=vis.filter(r=>!!doneAt(r)===(stageF==="done"));else if(stageF==="incomplete")vis=vis.filter(r=>stage(r)!=="pool"&&missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
+  const ord={ready:0,approved:1,layout:2,scheduled:3,new:4,done:5,pool:6};
   const wr=r=>r.installWhen==="now"?0:r.installWhen==="future"?2:1;
   if(!isOffice())vis.sort((a,b)=>wr(a)-wr(b)||String(a.execDate||"9999").localeCompare(String(b.execDate||"9999"))||(+b.order||0)-(+a.order||0));else
   vis.sort((a,b)=>(ord[stage(a)]-ord[stage(b)])||((+b.order||0)-(+a.order||0)));
