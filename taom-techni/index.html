@@ -218,18 +218,18 @@ function useStickerLabel() {
 }
 const FEED_LINE_COLOR = "#FFD400"; // צהוב — תוואי הזנה
 const NAFA_TOWNS = {
-    "שפלה": ["אשקלון", "קריית גת", "יכיני", "מנוחה", "בני ראם", "עזריקם", "גאליה", "הודיה", "ברכיה", "גני טל", "יד בנימין", "ניר בנים", "אביגדור", "בית עזרא", "עוזה", "שתולים", "שדה עוזיהו", "זבדיאל", "נועם", "נוגה", "אחוזם", "שדה דוד", "עגור", "חמד", "פדיה", "אורות", "גן הדרום", "גני יוחנן", "בית חנן", "תלמי יחיאל", "כנות", "גבעתי", "מבקיעים", "אשדוד", "קריית מלאכי", "גדרה", "יבנה"],
-    "נגב": ["פדויים", "פטיש", "זרועה", "אורים", "פעמי תשז", "רנן", "גילת", "עין הבשור", "כמהין", "בני נצרים", "תלמי יוסף", "בית הגדי", "יבול", "בטחה", "יתד", "רהט", "אשכול", "אילת", "באר שבע", "אופקים", "נתיבות", "שדרות", "דימונה", "ירוחם", "ערד", "מצפה רמון"],
-    "איילון": ["מצליח", "רמלה", "לוד", "מודיעין", "שוהם"],
+    "שפלה": ["תלמים", "תלמי מנשה", "ניר ישראל", "קדרון", "בן זכאי", "זיקים", "אשקלון", "קריית גת", "יכיני", "מנוחה", "בני ראם", "עזריקם", "גאליה", "הודיה", "ברכיה", "גני טל", "יד בנימין", "ניר בנים", "אביגדור", "בית עזרא", "עוזה", "שתולים", "שדה עוזיהו", "זבדיאל", "נועם", "נוגה", "אחוזם", "שדה דוד", "עגור", "חמד", "פדיה", "אורות", "גן הדרום", "גני יוחנן", "בית חנן", "תלמי יחיאל", "כנות", "גבעתי", "מבקיעים", "אשדוד", "קריית מלאכי", "גדרה", "יבנה"],
+    "נגב": ["יושיביה", "עין יהב", "תקומה", "פדויים", "פטיש", "זרועה", "אורים", "פעמי תשז", "רנן", "גילת", "עין הבשור", "כמהין", "בני נצרים", "תלמי יוסף", "בית הגדי", "יבול", "בטחה", "יתד", "רהט", "אשכול", "אילת", "באר שבע", "אופקים", "נתיבות", "שדרות", "דימונה", "ירוחם", "ערד", "מצפה רמון"],
+    "איילון": ["ישרש", "מודיעין עילית", "מצליח", "רמלה", "לוד", "מודיעין", "שוהם"],
     "ירושלים": ["ירושלים", "מעלה אדומים", "שורש", "דולב", "חמרה", "אבן ספיר", "בית שמש", "מבשרת ציון"],
-    "שרון": ["טירה", "רעננה", "הרצליה", "נתניה", "כפר סבא", "הוד השרון", "טייבה", "קלנסווה"],
+    "שרון": ["איתמר", "אריאל", "טירה", "רעננה", "הרצליה", "נתניה", "כפר סבא", "הוד השרון", "טייבה", "קלנסווה"],
     "דן": ["תל אביב", "רמת גן", "בני ברק", "חולון", "בת ים", "ראשון לציון", "פתח תקווה"],
     "חיפה": ["מגדים", "צרופה", "חיפה", "טירת כרמל"],
     "עמקים": ["מיטב", "ערערה", "עפולה", "יקנעם", "בית שאן", "אום אל-פחם"],
     "גליל וגולן": ["מעונה", "שומרה", "נטועה", "גורן", "עבדון", "טמרה", "שזור", "דובב", "אבן מנחם", "כרמיאל", "צפת", "טבריה", "נהריה", "שלומי", "מעלות", "קצרין", "קריית שמונה", "סחנין"]
 };
 const NAFA_ORDER = Object.keys(NAFA_TOWNS);
-const normTown = (x) => String(x || "").replace(/["'״׳\-–]/g, "").replace(/\s+/g, " ").trim();
+const normTown = (x) => String(x || "").replace(/קרית/g, "קריית").replace(/["'״׳\-–]/g, " ").replace(/\s+/g, " ").trim();
 const NAFA_INDEX = (() => { const m = []; Object.entries(NAFA_TOWNS).forEach(([n, ts]) => ts.forEach((t) => m.push([normTown(t), n]))); return m.sort((a, b) => b[0].length - a[0].length); })();
 /* נפת חח"י של תיאום: שדה nafa אם נשמר; אחרת לפי היישוב שבכתובת (טבלת היישובים של "תיאום טכני נדרש");
    ואם אין התאמה — לפי קו הרוחב של הנקודה, כהערכה גסה לחלוקה הגאוגרפית */
@@ -511,6 +511,10 @@ function CustomerStep({ customer, setCustomer, meta, setMeta, kindCard }) {
             React.createElement(Field, { label: "\u05E9\u05DD \u05DC\u05E7\u05D5\u05D7", value: customer.name, onChange: set("name"), placeholder: '\u05DC\u05D3\u05D5\u05D2\u05DE\u05D4: \u05E7\u05D9\u05D1\u05D5\u05E5 \u05E9\u05D3\u05D4 \u05D0\u05D5\u05E8 \u05D1\u05E2"\u05DE' }),
             React.createElement(Field, { label: "\u05DB\u05EA\u05D5\u05D1\u05EA \u05D4\u05D0\u05EA\u05E8", value: customer.address, onChange: set("address"), placeholder: "\u05E8\u05D7\u05D5\u05D1, \u05DE\u05E1\u05E4\u05E8, \u05D9\u05D9\u05E9\u05D5\u05D1" }),
             React.createElement(WazeLink, { customer: customer, onLocate: (pos) => setCustomer({ ...customer, lat: pos.lat, lng: pos.lng }) }),
+            React.createElement("label", { style: { display: "block", margin: "12px 0 4px", fontSize: 13, fontWeight: 700, color: COLORS.ink } }, "נפת חח\"י"),
+            React.createElement("select", { value: customer.nafa || "", onChange: (e) => setCustomer({ ...customer, nafa: e.target.value }), style: { width: "100%", boxSizing: "border-box", padding: "10px 12px", border: `1px solid ${COLORS.line}`, borderRadius: 10, fontSize: 14, fontFamily: "inherit", background: "#fff", color: COLORS.ink, marginBottom: 6 } },
+                React.createElement("option", { value: "" }, "לפי היישוב בכתובת: " + nafaOf({ ...customer, nafa: "" })),
+                NAFA_ORDER.map((n) => React.createElement("option", { key: n, value: n }, n))),
             React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 } },
                 React.createElement(Field, { label: "\u05D0\u05D9\u05E9 \u05E7\u05E9\u05E8", value: customer.contact, onChange: set("contact"), placeholder: "\u05E9\u05DD \u05DE\u05DC\u05D0" }),
                 React.createElement(Field, { label: "\u05D8\u05DC\u05E4\u05D5\u05DF", value: customer.phone, onChange: set("phone"), placeholder: "050-0000000", dir: "ltr" })),
@@ -2340,15 +2344,37 @@ function LoginScreen() {
 /* חילוץ שם היישוב מהכתובת כפי שהיא נרשמת בפריוריטי:
    "זרועה 80 (גוש 100813 חלקה 5)" → זרועה ; "משק 35, פטיש" → פטיש */
 function localityOf(addr) {
-    let s = String(addr || "").replace(/\([^)]*\)/g, " ").trim();
+    let s = String(addr || "").replace(/\([^)]*\)/g, " ");
+    // יישוב מוכר מטבלת הנפות שמופיע בכתובת — הכי אמין
+    const hay = " " + normTown(s) + " ";
+    for (const [t] of NAFA_INDEX)
+        if (hay.includes(" " + t + " ")) return t;
+    s = s.replace(/[-–]?\s*(גוש|חלקה|מגרש)[\s\S]*$/, " ").replace(/משק\s*\d+[א-ת]?/g, " ").replace(/\b(מושב|קיבוץ|כפר)\s+/g, (m) => m.startsWith("כפר") ? m : " ").trim();
     s = s.replace(/[,،]\s*$/, "").trim();
     if (s.includes(","))
-        s = s.split(",").pop().trim();
-    s = s.replace(/\s*\d[\d\/\-]*\s*$/, "").trim();
-    return s;
+        s = s.split(",").map((x) => x.trim()).filter(Boolean).pop() || "";
+    s = s.replace(/["'״׳]/g, "").replace(/\s*\d[\d\/\-]*\s*[א-ת]?\s*$/, "").replace(/^\d+\s*/, "").trim();
+    const after = s.match(/\d+\s+([^\d]+)$/); // "המייסדים 72 עזריה" → עזריה
+    if (after)
+        s = after[1].trim();
+    return s.replace(/\s+(מושב|קיבוץ)$/, "").trim();
 }
+const GEO_TRIED = new Set(); // תיאומים שכבר ניסינו לאתר אוטומטית בפתיחה הזו
 // איתור קואורדינטות של יישוב דרך OpenStreetMap. דיוק ברמת יישוב — מספיק לתכנון סיור.
 async function geocodeLocality(name) {
+    // אם השם המלא לא נמצא — מנסים את שתי המילים האחרונות ואז את האחרונה ("בית יהודה כפר מימון" → כפר מימון)
+    const words = String(name).split(/\s+/).filter(Boolean);
+    const tries = [name];
+    if (words.length > 2) tries.push(words.slice(-2).join(" "));
+    if (words.length > 1) tries.push(words[words.length - 1]);
+    for (let k = 0; k < tries.length; k++) {
+        if (k) await new Promise((r) => setTimeout(r, 1100));
+        const pt = await geocodeOnce(tries[k]);
+        if (pt) return pt;
+    }
+    return null;
+}
+async function geocodeOnce(name) {
     const url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=il&accept-language=he&q=" +
         encodeURIComponent(name);
     const r = await fetch(url, { headers: { Accept: "application/json" } });
@@ -2548,12 +2574,14 @@ function TourMapScreen({ userId, kind, onEdit, onBack }) {
         }
     };
     // איתור קבוצתי לפי שם היישוב שבכתובת — נקודת פתיחה שאפשר לתקן אחר כך בנעיצה
-    const locateAllByAddress = async () => {
-        const targets = withoutPoint.filter((r) => localityOf((r.customer || {}).address));
+    const locateAllByAddress = async (silent) => {
+        const targets = withoutPoint.filter((r) => localityOf((r.customer || {}).address) && !(silent && GEO_TRIED.has(r.id)));
         if (targets.length === 0) {
-            alert("אין כתובות שניתן לאתר לפיהן. אפשר לנעוץ ידנית על המפה.");
+            if (!silent)
+                alert("אין כתובות שניתן לאתר לפיהן. אפשר לנעוץ ידנית על המפה.");
             return;
         }
+        targets.forEach((r) => GEO_TRIED.add(r.id));
         const cache = new Map();
         let ok = 0, miss = 0;
         for (let i = 0; i < targets.length; i++) {
@@ -2580,10 +2608,19 @@ function TourMapScreen({ userId, kind, onEdit, onBack }) {
             }
         }
         setLocating(null);
+        if (silent)
+            return;
         alert(`אותרו ${ok} תיאומים לפי היישוב שבכתובת.` +
             (miss ? ` ${miss} לא נמצאו — אפשר לנעוץ אותם ידנית.` : "") +
             "\nהנקודות הן ברמת יישוב. נעיצה ידנית או ‘קבע מיקום מדויק’ בשטח מדייקת אותן.");
     };
+    // תיאום בלי מיקום מאותר אוטומטית לפי היישוב שבכתובת, כדי שכל הממתינים יופיעו על המפה
+    useEffect(() => {
+        if (!allDrafts || locating)
+            return;
+        if (withoutPoint.some((r) => localityOf((r.customer || {}).address) && !GEO_TRIED.has(r.id)))
+            locateAllByAddress(true);
+    }, [allDrafts, rows]);
     // אתחול המפה פעם אחת
     useEffect(() => {
         if (!mapEl.current || mapRef.current || typeof window.L === "undefined")
@@ -2778,7 +2815,7 @@ function TourMapScreen({ userId, kind, onEdit, onBack }) {
                     locating.done + 1,
                     " \u05DE\u05EA\u05D5\u05DA ",
                     locating.total,
-                    "\u2026")) : (React.createElement("button", { onClick: locateAllByAddress, style: { width: "100%", marginBottom: 8, background: COLORS.ink, color: "#fff", border: "none", borderRadius: 10, padding: "11px 0", fontSize: 13.5, fontWeight: 800, fontFamily: "inherit" } }, "\uD83D\uDCCD \u05D0\u05EA\u05E8 \u05D0\u05EA \u05DB\u05D5\u05DC\u05DD \u05DC\u05E4\u05D9 \u05D4\u05D9\u05D9\u05E9\u05D5\u05D1 \u05E9\u05D1\u05DB\u05EA\u05D5\u05D1\u05EA")),
+                    "\u2026")) : (React.createElement("button", { onClick: () => locateAllByAddress(false), style: { width: "100%", marginBottom: 8, background: COLORS.ink, color: "#fff", border: "none", borderRadius: 10, padding: "11px 0", fontSize: 13.5, fontWeight: 800, fontFamily: "inherit" } }, "\uD83D\uDCCD \u05D0\u05EA\u05E8 \u05D0\u05EA \u05DB\u05D5\u05DC\u05DD \u05DC\u05E4\u05D9 \u05D4\u05D9\u05D9\u05E9\u05D5\u05D1 \u05E9\u05D1\u05DB\u05EA\u05D5\u05D1\u05EA")),
                 React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 7 } }, withoutPoint.map((r) => (React.createElement("div", { key: r.id, style: card },
                     React.createElement("span", { style: { flex: 1, minWidth: 0 } },
                         React.createElement("span", { style: { display: "block", fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, (r.customer || {}).name || "ללא שם"),
