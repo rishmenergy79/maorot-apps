@@ -2375,15 +2375,21 @@ async function geocodeLocality(name) {
     return null;
 }
 async function geocodeOnce(name) {
-    const url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=il&accept-language=he&q=" +
-        encodeURIComponent(name);
-    const r = await fetch(url, { headers: { Accept: "application/json" } });
-    if (!r.ok)
-        throw new Error("geocode " + r.status);
-    const j = await r.json();
-    if (!j || !j[0])
-        return null;
-    return { lat: Number(j[0].lat), lng: Number(j[0].lon) };
+    // קודם רק יישובים (לא רחוב באותו שם), כולל יהודה ושומרון; אם אין — חיפוש רגיל
+    for (const extra of ["&featureType=settlement", ""]) {
+        const url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=il,ps&accept-language=he" + extra + "&q=" +
+            encodeURIComponent(name);
+        const r = await fetch(url, { headers: { Accept: "application/json" } });
+        if (!r.ok)
+            throw new Error("geocode " + r.status);
+        const j = await r.json();
+        if (j && j[0])
+            return { lat: Number(j[0].lat), lng: Number(j[0].lon) };
+        if (!extra)
+            break;
+        await new Promise((res) => setTimeout(res, 1100));
+    }
+    return null;
 }
 const R_EARTH_KM = 6371;
 const toRad = (d) => (d * Math.PI) / 180;
