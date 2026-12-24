@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>מחשבון תעריפים מאורות</title>
+<meta name="description" content="מחשבון תעריפים וכדאיות למתקנים סולאריים במתח נמוך, לפי החלטה 75705">
+<meta name="theme-color" content="#0a4fa3">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10151d);--ink:light-dark(#14202e,#eef2f7);--mut:light-dark(#526071,#a9b5c4);--line:light-dark(#cbd3dd,#364252);--blue:light-dark(#0a4fa3,#0c4588);--bar:light-dark(#8fb2dc,#41689a);--or:#ff7a1a;--ort:light-dark(#b34700,#ff9d57)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,Arial,sans-serif;overflow-x:clip}
+.w{max-width:1160px;margin:auto;padding:0 max(16px,3vw)}
+h1{font-size:clamp(30px,4.5vw,44px);line-height:1.1;margin:0}h2{font-size:23px;margin:0 0 14px}p{margin:0}
+small,.m{font-size:14px;color:var(--mut)}
+button,select,input{font:inherit}:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--blue);color:#fff;padding:26px 0}header p{margin-top:8px;max-width:65ch}
+.top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:36px;padding-block:28px}
+label{display:block;font-weight:500;margin-bottom:14px}label small{display:block;font-weight:400}
+input:not([type=checkbox],[type=range]),select{display:block;width:100%;height:46px;margin-top:4px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=range]{width:100%;height:44px;accent-color:var(--or);margin:0}
+.ck{display:flex;gap:10px;align-items:center;min-height:44px;margin:0}.ck input{width:22px;height:22px;flex:none;accent-color:var(--blue)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:end}
+.eco{padding:14px 14px 0;margin-bottom:16px;border-radius:8px;background:light-dark(#eaf1fa,#1a2636)}
+#rate{font-size:clamp(58px,9vw,96px);line-height:1;font-weight:700;color:var(--ort)}
+.kp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:20px 0;padding-block:14px;border-block:1px solid var(--line)}.kp b{display:block;font-size:clamp(18px,2.5vw,25px)}
+#bars{display:flex;align-items:flex-end;gap:5px;height:220px}
+#bars button{flex:1;height:100%;border:0;background:none;color:var(--ink);padding:0;display:flex;flex-direction:column;justify-content:flex-end;font-size:13px;line-height:1.25;cursor:pointer}
+#bars i{display:block;background:var(--bar);border-radius:4px 4px 0 0;margin-bottom:5px}#bars [aria-pressed=true] i{background:var(--or)}#bars [aria-pressed=true]{font-weight:700}#bars span{min-height:33px}
+@media(max-width:760px){.top{grid-template-columns:minmax(0,1fr);gap:20px}}
+@media(max-width:480px){#bars{gap:2px}#bars button{font-size:13px;letter-spacing:-.4px}}
+</style>
+<header><div class="w"><h1>מחשבון תעריפים מאורות</h1><p>מתקני מתח נמוך עד 630 קילוואט, לפי החלטה 75705 של רשות החשמל</p></div></header>
+<main class="w"><div class="top">
+<section aria-label="נתוני הפרויקט">
+<label for="kw">הספק המתקן (קילוואט, צד הממיר)<input id="kw" type="number" min="1" max="630" value="100" inputmode="decimal"></label>
+<input id="kwr" type="range" min="1" max="630" value="100" aria-label="הספק המתקן בסרגל">
+<div class="two eco"><label for="cost">עלות הקמה<small>₪ לקילוואט</small><input id="cost" type="number" min="0" step="50" value="3000" inputmode="decimal"></label>
+<label for="om">תחזוקה<small>₪ לקילוואט בשנה</small><input id="om" type="number" min="0" step="5" value="60" inputmode="decimal"></label>
+<label for="yl">ייצור<small>קוט״ש לקילוואט בשנה</small><input id="yl" type="number" min="0" step="10" value="1700" inputmode="decimal"></label>
+<label for="mp">מחיר שוק<small>אג׳ לקוט״ש, במסלולי השוק</small><input id="mp" type="number" min="0" step="0.5" value="25" inputmode="decimal"></label></div>
+<label for="reg">מועד הרישום אצל המחלק<select id="reg"></select></label>
+<label for="trk">מסלול<select id="trk">
+<option value="t">תעריף קבוע</option><option value="r">תעריף צמוד מדד, עד 15 קילוואט</option><option value="e">הקדמת החזר, עד 30 קילוואט</option><option value="p">מודל שוק בתוספת פרמיה</option><option value="m">מודל שוק ללא פרמיה</option></select></label>
+<div class="two"><label for="ex">הספק סולארי קיים באתר<input id="ex" type="number" min="0" max="630" value="0"></label>
+<label for="disc">הנחה בהליך התחרותי<select id="disc"><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option></select></label></div>
+<label for="town">יישוב, לבדיקת פרמיה אורבנית<select id="town"></select></label>
+<label class="ck"><input id="fast" type="checkbox" checked>יש טופס 4, בלי הגדלת חיבור, ויש מכסה פנויה</label>
+<label class="ck"><input id="add" type="checkbox">הוספת הספק או אגירה למתקן קיים</label>
+<label class="ck"><input id="dly" type="checkbox">תרחיש: המנגנון התחרותי נדחה, 5% הפחתה מ-2029</label>
+<label class="ck"><input id="sto" type="checkbox">משולב אגירה</label>
+</section>
+<section aria-label="תוצאה" aria-live="polite">
+<p id="rl" class="m"></p><div><span id="rate"></span> <span>אג׳ לקוט״ש</span></div><p id="brk"></p>
+<div class="kp"><div><small>הכנסה בשנה הראשונה</small><b id="y1"></b></div><div><small>עלות הקמה כוללת</small><b id="inv"></b></div><div><small>רווח מצטבר אחרי הקמה ותחזוקה</small><b id="tot"></b></div><div><small>החזר השקעה</small><b id="pay"></b></div></div>
+<h2 id="bh"></h2><div id="bars"></div><p id="wait" style="margin-top:12px"></p><h2 style="margin-top:26px">השוואת מסלולים</h2><table id="cmp"></table>
+</section></div>
+<style>
+#al{list-style:none;margin:0;padding:0;display:grid;gap:10px}#al li{padding:12px 14px;border:1px solid var(--line);border-radius:6px}#al .x{border-color:var(--ort);background:light-dark(#fff1e6,#35200f)}
+section.b{padding-block:26px;border-top:1px solid var(--line)}
+.g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 16px;align-items:end}
+.btn{min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--blue);color:#fff;font-weight:500;cursor:pointer;margin-top:14px}
+@media(max-width:760px){.g{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="b"><h2>מה החוקים אומרים על הפרויקט הזה</h2><ul id="al"></ul><button class="btn" id="cp" type="button">העתקת סיכום ללקוח</button> <span id="cps" role="status"></span></section>
+<section class="b"><h2>הנחות נוספות</h2><p class="m" style="margin-bottom:14px">כל הנתונים הכלכליים, כולל אלה שבראש הדף, ניתנים לשינוי ונשמרים בדפדפן הזה. הם הנחות של הפרויקט ולא נתוני רשות החשמל.</p>
+<div class="g">
+<label for="dg">ירידת תפוקה בשנה (%)<input id="dg" type="number" step="0.1" value="0.4"></label>
+<label for="op">שנת הפעלה<input id="op" type="number" min="2026" max="2048" value="2027"></label>
+<label for="cpi">מדד שנתי, למסלול הצמוד (%)<input id="cpi" type="number" step="0.1" value="2"></label>
+<label for="sc">עלות אגירה (₪ בסך הכול)<input id="sc" type="number" value="0"></label>
+<label for="ps">הזרמה בפסגת קיץ (קוט״ש בשנה)<input id="ps" type="number" value="0"></label>
+<label for="pw">הזרמה בפסגת חורף (קוט״ש בשנה)<input id="pw" type="number" value="0"></label>
+<label for="pt">הזרמה בפסגת מעבר (קוט״ש בשנה)<input id="pt" type="number" value="0"></label>
+<label for="us">שער דולר ממוצע<input id="us" type="number" step="0.0001" placeholder="לפי ההחלטה"></label>
+<label for="eu">שער אירו ממוצע<input id="eu" type="number" step="0.0001" placeholder="לפי ההחלטה"></label>
+</div><p class="m">שערי המט״ח משפיעים רק על תעריף לרישום מ-2028, ורק כששני השערים מלאים. יש להזין ממוצע של 12 חודשים.</p><button class="btn" id="rs" type="button">חזרה לערכי ברירת המחדל</button></section>
+<style>
+table{width:100%;border-collapse:collapse}th,td{padding:10px 6px;text-align:start;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}.r{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 32px}.r h3{margin:0 0 3px;font-size:17px}footer{padding:22px 0 40px;border-top:1px solid var(--line)}a{color:light-dark(#0a4fa3,#8dbcf5)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:9px 3px}.r{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="b"><h2>תעריף משוקלל לפי הספק ומועד רישום</h2><div class="scroll"><table id="tb"></table></div><p class="m" style="margin-top:8px">אג׳ לקוט״ש, ערכי המחשה. קו מציין הספק שמעל התקרה במועד הזה.</p></section>
+<section class="b"><h2>החוקים שבמחשבון</h2><div class="r" id="rules"></div></section>
+<footer class="m">המחשבון להמחשה ואינו הצעת מחיר או ייעוץ. התעריף המחייב נקבע בלוחות התעריפים ומתעדכן ב-1 באוקטובר. הסכומים נומינליים, לפני מס ומע״מ. <a href="https://www.gov.il/BlobFolder/policy/75705/he/Files_Hachlatot_75705.pdf">החלטה 75705</a>. הפרמיה האורבנית לפי <a href="https://www.pai-f.co.il/guides/decision-75705">מדריך פורום אנרגיה ירוקה</a>, תעריפי 2026 לפי <a href="https://www.gov.il/BlobFolder/generalpage/tarriffbook/he/sefer_tariff_07_2026.pdf">ספר התעריפים</a>, מסלולים קטנים לפי <a href="https://www.gov.il/BlobFolder/policy/71004/he/Files_Hachlatot_71004nnn.pdf">החלטה 71004</a>.</footer>
+</main>
+<script>
+/*CORE*/
+const T=[[0,15,48,26.09],[15,100,37.31,16.28],[100,300,34.37,13.58],[300,630,28.44,8.16]],FX=.946;
+const P=[['26','עד סוף 2026','2026',2026,630],['27a','מחצית א׳ 2027','2027 א׳',2027,630],['27b','מחצית ב׳ 2027','2027 ב׳',2027,630],['28','2028','2028',2028,630],['29a','עד 30.6.2029','2029 א׳',2029,630],['29b','מ-1.7.2029','2029 ב׳',2029,520],['30a','עד 30.6.2030','2030 א׳',2030,520],['30b','מ-1.7.2030','2030 ב׳',2030,410],['31a','עד 30.6.2031','2031 א׳',2031,410],['31b','מ-1.7.2031','2031 ב׳',2031,300]].map(a=>({id:a[0],n:a[1],s:a[2],y:a[3],cap:a[4]}));
+const per=id=>P.find(p=>p.id===id);
+const fac=(p,fx=FX,dl)=>p.id==='26'?1:p.id==='27a'?.9588:p.id==='27b'?.9176:fx*.97**(p.y-2026)*(dl&&p.y>2028?(.95/.97)**(p.y-2028):1);
+const wt=(kw,ex,c)=>T.reduce((s,t)=>s+Math.max(0,Math.min(ex+kw,t[1])-Math.max(ex,t[0]))*t[c],0)/kw;
+const tar=(kw,ex,p,fx,dl)=>wt(kw,ex,2)*fac(p,fx,dl);
+const prem=(kw,ex,p,dl)=>wt(kw,ex,3)-(p.y>2027?tar(kw,ex,per('27b'))-tar(kw,ex,p,FX,dl):0);
+function calc(v){
+ const p=per(v.reg),tot=v.kw+v.ex,over=tot>p.cap,qf=v.fast&&tot<=15,comp=p.y>=2028&&!qf&&!v.dly;
+ let k=v.trk;const sw=[];
+ if(k==='r'&&(tot>15||v.ex)||k==='e'&&(tot>30||v.ex)){k='t';sw.push('small')}
+ if(k==='p'&&p.y===2026){k='t';sw.push('p26')}
+ if(over&&k!=='m'){k='m';sw.push('cap')}
+ const d=comp&&!v.add&&k!=='m'?v.disc:0,fx=v.us>0&&v.eu>0?.2*v.us/3.6997+.2*v.eu/4.0028+.6:FX,f=fac(p,fx,v.dly),dm=1-d/100;
+ const start=Math.max(v.op,p.y),end=p.y===2026?p.y+26:2048,uEnd=p.y===2026?2042:2037;
+ const ear=x=>(Math.min(v.kw,15)*x+Math.max(0,v.kw-15)*37.31)/v.kw;
+ const base=k==='t'?tar(v.kw,v.ex,p,fx,v.dly)*dm:k==='r'?38.7*f*dm:k==='e'?ear(60)*f*dm:k==='p'?prem(v.kw,v.ex,p,v.dly)*dm+v.mp:v.mp;
+ const late=ear(v.kw<=15&&p.y===2026?39:38.07)*f*dm,pk=v.ps+v.pw+v.pt,stoOk=v.sto&&p.y===2026&&pk/v.kw>800&&k==='t',sr=tot<=300?[134.24,93.2,37.21]:[120.11,83.39,33.29];
+ const cost=v.kw*v.cost+(v.sto?v.sc:0);let sum=0,net=-cost,pay=null,y1=0;
+ for(let y=start,i=0;y<=end;y++,i++){
+  const g=v.kw*v.yl*(1-v.dg/100)**i,b=k==='e'&&i>=5?late:k==='r'?base*(1+v.cpi/100)**i:base,u=v.urb&&y<=uEnd?6:0;
+  const s=stoOk?v.ps*Math.max(0,sr[0]-base)+v.pw*Math.max(0,sr[1]-base)+v.pt*Math.max(0,sr[2]-base):0;
+  const inc=(g*(b+u)+s)/100,n=inc-v.kw*v.om;
+  if(!i)y1=inc;sum+=inc;if(pay===null&&net+n>=0&&n>0)pay=i+Math.max(0,-net)/n;net+=n}
+ return{dm,net,pk,p,k,sw,over,comp,d,base,rate:base+(v.urb&&start<=uEnd?6:0),late,stoOk,sum,pay,y1,start,end,uEnd,tot,cost}}
+/*END*/
+{const $=i=>document.getElementById(i),N=['kw','ex','disc','yl','dg','cost','om','op','mp','cpi','sc','ps','pw','pt','us','eu'],C=['dly','fast','add','sto'];
+const f2=x=>x.toFixed(2),sh=x=>Math.round(x).toLocaleString('he-IL')+' ₪';
+const TW='אום אל-פחם,אופקים,אור יהודה,אילת,אלעד,אשדוד,אשקלון,באקה אל-גרביה,באר יעקב,באר שבע,בית שמש,בני ברק,בת ים,גבעתיים,דאלית אל-כרמל,דימונה,הוד השרון,הרצליה,חדרה,חולון,חיפה,טבריה,טייבה,טירת כרמל,טמרה,יבנה,יהוד-מונוסון,ירושלים,כפר יונה,כפר סבא,כרמיאל,לוד,מודיעין-מכבים-רעות,נהריה,נוף הגליל,נס ציונה,נצרת,נשר,נתיבות,נתניה,סחנין,עכו,עפולה,ערערה (צפון),פרדס חנה-כרכור,פתח תקווה,צפת,קריית אונו,קריית אתא,קריית ביאליק,קריית גת,קריית ים,קריית מוצקין,קריית מלאכי,קריית שמונה,ראש העין,ראשון לציון,רהט,רחובות,רכסים,רמלה,רמת גן,רמת השרון,רעננה,שגב-שלום,שדרות,שפרעם,תל אביב-יפו'.split(',');
+$('town').innerHTML='<option value="">יישוב אחר, ללא פרמיה</option>'+TW.map(t=>`<option>${t}</option>`).join('');
+const SV=['cost','om','yl','mp','dg','cpi'];try{const o=JSON.parse(localStorage.getItem('maorot-eco')||'{}');SV.forEach(i=>{if(o[i]!=null&&o[i]!=='')$(i).value=o[i]})}catch{}
+$('reg').innerHTML=P.map(p=>`<option value="${p.id}">${p.n}</option>`).join('');$('reg').value='27a';
+$('bars').innerHTML=P.map(p=>`<button type="button" data-p="${p.id}"><em style="font-style:normal"></em><i></i><span>${p.s}</span></button>`).join('');
+const S=[15,100,300,410,520,630];$('tb').innerHTML='<tr><th>רישום</th>'+S.map(s=>`<th>${s}</th>`).join('')+'</tr>'+P.map(p=>`<tr><th>${p.s}</th>${S.map(s=>`<td>${s>p.cap?'–':f2(tar(s,0,p))}</td>`).join('')}</tr>`).join('');
+$('rules').innerHTML=[
+['מדרגות הספק','התעריף משוקלל לפי מדרגות מצטברות באתר: עד 15, 15–100, 100–300 ו-300–630 קילוואט. הספק סולארי קיים באתר תופס את המדרגות הראשונות ונספר גם בתקרה, אם הותקן מ-1.1.2018.'],
+['הפחתה שנתית','3% בשנה לרישומים חדשים. ההפחתה עולה ל-5% מ-2029 אם המנגנון התחרותי לא ייכנס לתוקף עד אוקטובר 2028. אפשר לסמן את התרחיש במחשבון.'],
+['תקופת התשלום','רישום מ-2027: עד 31.12.2048. עיכוב בהפעלה מקצר את תקופת ההכנסה.'],
+['תקרת הספק','630 קילוואט עד 30.6.2029, אחר כך 520, 410 ו-300 ב-1 ביולי של 2029, 2030 ו-2031. מעל התקרה נשאר מודל שוק ללא תעריף או פרמיה.'],
+['מנגנון תחרותי','מ-1.1.2028, חלון של 90 יום בכל חציון. בוחרים הנחה של 0% עד 50% מהתעריף או מהפרמיה, או מודל שוק ללא פרמיה. המסלול המהיר, עד 15 קילוואט, פטור.'],
+['אגירה','התעריף המשלים נשמר למי שנרשם אצל המחלק לפני 1.1.2027. נדרשים יותר מ-800 קוט״ש לקילוואט בשנה בשעות הפסגה. עד 300 קילוואט התעריף הכולל הוא 134.24 אג׳ בקיץ ו-93.20 בחורף, ומעל 300 הוא 120.11 ו-83.39.'],['שעות הפסגה','קיץ: א׳–ה׳, 17:00–23:00. חורף: כל השבוע, 17:00–22:00. מעבר: א׳–ה׳, 17:00–22:00.'],['מסלולים למתקן קטן','הקדמת החזר, עד 30 קילוואט: 60 אג׳ בחמש השנים הראשונות על 15 הקילוואט הראשונים. צמוד מדד, עד 15 קילוואט: 38.7 אג׳ בשנה הראשונה. ברישום מ-2027 הערכים מוכפלים במקדם ההפחתה.'],
+['פרמיה אורבנית','6 אג׳ לקוט״ש, בהצטרפות עד סוף 2031 ותשלום עד סוף 2037. מתווספת אחרי ההליך התחרותי. הרשימה כוללת 67 יישובים מהחלטה 66406 ואת אופקים, ויש לבדוק עדכונים אחרונים.'],
+['ערבות','150 ₪ לקילוואט במתקן שמעל 50 קילוואט.']].map(r=>`<div><h3>${r[0]}</h3><p>${r[1]}</p></div>`).join('');
+const TN={t:'תעריף קבוע',r:'תעריף צמוד מדד',e:'הקדמת החזר, חמש השנים הראשונות',p:'פרמיה ומחיר שוק',m:'מחיר שוק ללא פרמיה'};let sumTxt='';
+function read(){const v={reg:$('reg').value,trk:$('trk').value};N.forEach(i=>v[i]=Math.max(0,+$(i).value||0));C.forEach(i=>v[i]=$(i).checked);v.urb=!!$('town').value;v.kw=Math.min(630,Math.max(1,v.kw));v.op=Math.min(2048,Math.max(2026,v.op));return v}
+function draw(){const v=read(),r=calc(v),p=r.p,A=[],a=(t,x)=>A.push([t,x]);
+$('rl').textContent=`${TN[r.k]}, רישום ${p.n}`;$('rate').textContent=f2(r.rate);
+$('brk').textContent=[r.k==='p'?`פרמיה ${f2(prem(v.kw,v.ex,p,v.dly)*r.dm)} ומחיר שוק ${f2(v.mp)}`:`בסיס ${f2(r.base)}`,r.d?`אחרי הנחה של ${r.d}%`:'',v.urb&&r.start<=r.uEnd?`ועוד 6 אג׳ פרמיה אורבנית עד סוף ${r.uEnd}`:'',r.k==='e'?`מהשנה השישית ${f2(r.late)}`:''].filter(Boolean).join(', ');
+$('y1').textContent=sh(r.y1);$('inv').textContent=sh(r.cost);$('tot').textContent=sh(r.net);$('cmp').innerHTML='<tr><th>מסלול</th><th>אג׳ בהתחלה</th><th>רווח מצטבר</th><th>החזר בשנים</th></tr>'+[['t','תעריף קבוע'],['r','צמוד מדד'],['e','הקדמת החזר'],['p','שוק ופרמיה'],['m','שוק בלבד']].map(([k,n])=>[calc({...v,trk:k}),n,k]).filter(([c,,k])=>c.k===k).map(([c,n,k])=>`<tr${k===r.k?' style="font-weight:700;color:var(--ort)"':''}><td>${n}</td><td>${f2(c.rate)}</td><td>${sh(c.net)}</td><td>${c.pay===null?'אין':c.pay.toFixed(1)}</td></tr>`).join('');$('pay').textContent=r.pay===null?'אין החזר בתקופה':r.pay.toFixed(1)+' שנים';
+$('bh').textContent=`תעריף קבוע ל-${v.kw} קילוואט, לפי מועד הרישום`;
+const fx=v.us>0&&v.eu>0?.2*v.us/3.6997+.2*v.eu/4.0028+.6:FX,vals=P.map(q=>r.tot>q.cap?0:tar(v.kw,v.ex,q,fx,v.dly)),mx=Math.max(...vals,1);
+document.querySelectorAll('#bars button').forEach((b,i)=>{b.children[0].textContent=vals[i]?vals[i].toFixed(1):'אין';b.children[1].style.height=vals[i]/mx*150+'px';b.setAttribute('aria-pressed',P[i].id===p.id);b.setAttribute('aria-label',`${P[i].n}: ${vals[i]?f2(vals[i])+' אגורות':'מעל התקרה'}`)});
+const j=P.indexOf(p),nx=P.slice(j+1).find((q,i)=>Math.abs(vals[j+1+i]-vals[j])>.005);
+$('wait').textContent=nx&&vals[j]?(vals[P.indexOf(nx)]?`דחיית הרישום למועד הבא (${nx.n}) מורידה כ-${sh((vals[j]-vals[P.indexOf(nx)])*v.kw*v.yl/100)} מההכנסה בכל שנה במסלול התעריף הקבוע.`:`במועד הבא (${nx.n}) ההספק כבר מעל התקרה, ואין זכאות לתעריף.`):'';
+if(r.sw.includes('cap'))a(1,`ההספק באתר, ${r.tot} קילוואט, עובר את התקרה של ${p.cap} במועד הזה. החישוב עבר למודל שוק ללא פרמיה.`);
+if(r.sw.includes('small'))a(1,'המסלול הצמוד פתוח עד 15 קילוואט והקדמת ההחזר עד 30, ורק למתקן ראשון באתר. החישוב עבר לתעריף קבוע.');
+if(r.sw.includes('p26'))a(1,'אין במחשבון נתוני פרמיה לרישום ב-2026. החישוב עבר לתעריף קבוע.');
+if(v.sto)p.y===2026?a(1,r.stoOk?'המתקן עובר את סף האגירה. רישום אצל המחלק עד 31.12.2026 שומר על התעריף המשלים, וכדאי להחזיק אישור רישום.':`התעריף המשלים לא נכלל. נדרש מסלול תעריף קבוע ויותר מ-800 קוט״ש לקילוואט בשעות הפסגה בשנה. כרגע הוזנו ${Math.round(r.pk/v.kw)}.`):a(1,'ברישום מ-2027 אין תעריף משלים לאגירה. עלות האגירה נכללת בחישוב, בלי הכנסת פסגה.');
+if(v.sto&&r.pk>v.kw*v.yl)a(1,'הזרמת הפסגה שהוזנה גבוהה מכל הייצור השנתי. יש לתקן את הנתונים.');
+if(!v.urb&&$('town').value==='')a(0,'לא נבחר יישוב מרשימת הפרמיה האורבנית, ולכן היא לא מחושבת.');
+if(p.y===2026&&v.urb)a(1,'לפרמיה האורבנית לפי הכללים של 2026 נדרשת תשובת מחלק, ולא רק רישום, עד 31.12.2026. החישוב מניח שהתשובה התקבלה.');
+if(r.comp)a(1,v.add?'תוספת למתקן קיים נכנסת להליך התחרותי ב-0% הנחה, ולכן ההנחה שנבחרה לא חלה.':'הבקשה נכנסת להליך התחרותי. הנחה גבוהה יותר משפרת את הסיכוי להקצאה, והקיבולת אינה מובטחת.');
+if(r.k==='p'&&r.d)a(0,'ההנחה מופחתת מהפרמיה בלבד, לא ממחיר השוק.');
+if(r.k==='p')a(1,'המעבר למודל שוק בפרמיה אפשרי בחמש השנים הראשונות להפעלה ואינו הפיך. הוא אסור אחרי מסלול צמוד מדד, הקדמת החזר או פיצול מונים.');
+if(r.k==='p'&&p.y>2027)a(1,'הפרמיה מחושבת לפי טבלת ההמחשה. התוצאה לפי הנוסחה המחייבת עשויה להיות שונה.');
+if(v.dly&&p.y>=2028)a(1,'תרחיש דחייה: אין הליך תחרותי, ומ-2029 מחושבת הפחתה של 5% בכל שנה.');
+if(p.y>=2028&&!r.comp)a(0,'עד 15 קילוואט באתר ובתנאים שסומנו, הבקשה במסלול המהיר ופטורה מההליך התחרותי.');
+if(p.id==='27a')a(0,'ברבעון הראשון של 2027 תשובת המחלק עשויה להציג תעריף ישן. העדכון המחייב יגיע עד 1.4.2027.');
+
+if(v.kw>50)a(0,`ערבות: ${sh(v.kw*150)}, תוך 45 יום מאישור הסכם התיאום הטכני.`);
+a(0,`התשלום מחושב מ-${r.start} עד סוף ${r.end}, ${r.end-r.start+1} שנים.`);
+$('al').innerHTML=A.map(x=>`<li class="${x[0]?'x':''}">${x[1]}</li>`).join('');
+sumTxt=`מאורות אנרגיה מתחדשת – סיכום תעריף\nהספק: ${v.kw} קילוואט\nרישום: ${p.n}\nמסלול: ${TN[r.k]}\nתעריף: ${f2(r.rate)} אג׳ לקוט״ש (${$('brk').textContent})\nהכנסה בשנה הראשונה: ${sh(r.y1)}\nרווח מצטבר עד סוף ${r.end}: ${sh(r.net)}\nעלות הקמה משוערת: ${sh(r.cost)} (${v.cost} ₪ לקילוואט)\nתחזוקה: ${v.om} ₪ לקילוואט בשנה\nייצור: ${v.yl} קוט״ש לקילוואט בשנה\nהחזר השקעה: ${$('pay').textContent}\nלהמחשה בלבד, נומינלי, לפני מס ומע״מ.`}
+document.addEventListener('input',e=>{if(e.target.id==='kwr')$('kw').value=e.target.value;if(e.target.id==='kw')$('kwr').value=e.target.value;$('cps').textContent='';if(SV.includes(e.target.id))try{localStorage.setItem('maorot-eco',JSON.stringify(Object.fromEntries(SV.map(i=>[i,$(i).value]))))}catch{}draw()});
+$('rs').addEventListener('click',()=>{SV.forEach(i=>{$(i).value=$(i).defaultValue;$(i).dispatchEvent(new Event('input',{bubbles:true}))})});
+$('bars').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('reg').value=b.dataset.p;$('reg').dispatchEvent(new Event('input',{bubbles:true}))}});
+$('cp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(sumTxt);$('cps').textContent='הסיכום הועתק'}catch{$('cps').textContent='ההעתקה נחסמה בדפדפן'}});draw()}
+</script>
+</body></html>
