@@ -70,7 +70,7 @@ h1{font-family:var(--f-display);font-weight:700;font-size:26px;margin:12px 0 2px
     </div>
     <h1 style="display:flex;align-items:center;gap:10px"><img src="icons/icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,.18)">הצבות וכניסה לפרוייקט</h1>
     <p class="sub" id="subLine">תיק הכנה להצבה לכל לקוח, מהקליטה בוואטסאפ ועד כניסה לביצוע</p>
-    <p class="ver" id="ver">גרסה 2.3 · 23.12.2026</p>
+    <p class="ver" id="ver">גרסה 2.4 · 24.12.2026</p>
     <div class="pipe" id="pipe"></div>
   </div>
 </section>
@@ -126,6 +126,10 @@ main.inner{padding-block:16px 60px}
 .tag i{font-style:normal;color:var(--muted)}
 .tag.ok{background:var(--okS);color:var(--ok);font-weight:700}
 .tag.miss{background:var(--badS);color:var(--bad)}
+.ptype{display:inline-block;vertical-align:middle;font-size:12.5px;font-weight:700;border-radius:8px;padding:2px 8px;margin-inline-start:6px;background:var(--chip);color:var(--fg)}
+.ptype.home{background:#e3f2fd;color:#0d47a1}.ptype.biz{background:#fff3e0;color:#9a4b00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ptype.home{background:#12305a;color:#9ccaff}:root:not([data-theme="light"]) .ptype.biz{background:#3d2a10;color:#ffc27a}}:root[data-theme="dark"] .ptype.home{background:#12305a;color:#9ccaff}:root[data-theme="dark"] .ptype.biz{background:#3d2a10;color:#ffc27a}
+.clsbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.clsbar button{font:inherit;font-weight:700;border:1px solid var(--line,#cfd5de);background:var(--surface,#fff);color:inherit;border-radius:10px;padding:6px 12px;cursor:pointer;min-height:36px}.clsbar button[aria-pressed="true"]{background:var(--navy,#1b2a55);color:#fff;border-color:transparent}
 .card .foot{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
 .empty{text-align:center;color:var(--on-bg);padding:30px 12px}
 </style>
@@ -182,6 +186,7 @@ label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-siz
   </div>
 
   <h2 class="sec-h" id="listTitle">כל התיקים <small id="listSum"></small></h2>
+  <div class="clsbar" id="clsBar" role="group" aria-label="סינון ביתי / מסחרי" hidden></div>
   <div class="list" id="list"></div>
 </main>
 
@@ -362,7 +367,7 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
-<script defer src="backend.js?v=c0a9c81eef"></script>
-<script defer src="app.js?v=54fa6b2643"></script>
+<script defer src="backend.js?v=db5f148302"></script>
+<script defer src="app.js?v=41bc0e6f38"></script>
 </body>
 </html>

@@ -277,9 +277,23 @@ const MONTHS=["ינואר","פברואר","מרץ","אפריל","מאי","יונ
 const inMonth=(i,m)=>(i.date&&i.date.slice(0,7)===m)||(!i.date&&i.month===m);
 // סוג אתר: מה שנבחר בהתקנה, ואם לא נבחר – לפי סוג הגג בתיק המקושר
 const SITE=["ביתי","מסחרי"];
+// אופי הפרויקט (סוג המבנה) – מהשדה structure, ואם ריק – מ"סוג מבנה" שנקלט מפריוריטי בהערות, או מסוג הגג
+const STRUCT=["בית","סככה","מחסן","חממה","לול","רפת","אורווה","מבנה חקלאי","מבנה מסחרי","מבנה ציבורי","מבנה תעשייתי","קרקע","אגרו סולארי","אחר"];
+const projOf=r=>{if(!r)return"";if(r.structure)return String(r.structure);const m=String(r.notes||"").match(/סוג מבנה:\s*([^|\n]+)/);let v=m?m[1].trim():"";if(v)return v.split(/\.\s/)[0].trim();return({"סככה":"סככה","מבנה מסחרי":"מבנה מסחרי","קרקע":"קרקע"})[r.roof]||"";};
+// ביתי רק על גג בית מגורים. כל מבנה אחר (מחסן, סככה, לול, חממה, קרקע...) – מסחרי. המשרד יכול לקבוע ידנית (siteClass).
+const NOT_HOME=/מחסן|סככ|(^|[\s,(\-–/])לול|רפת|חממ|אורוו|מסחר|עסק|מפעל|תעשי|חקלא|ציבור|קרקע|חלקה|אגרו|פרגול|חני/;
+const clsOf=r=>{if(!r)return{v:"",auto:false};if(r.siteClass)return{v:r.siteClass,auto:false};const p=projOf(r);if(!p)return{v:"",auto:true};
+  const home=/^בית(\s|$|[+\-–])/.test(p)&&!NOT_HOME.test(p)&&!NOT_HOME.test(String(r.roofLocation||""))&&!["סככה","מבנה מסחרי","קרקע"].includes(r.roof);
+  return{v:home?"ביתי":"מסחרי",auto:true};};
+// תג ליד השם: בלי כפילות – "ביתי" במקום "בית · ביתי", "מסחרי + אגירה" במקום "מסחרי + אגירה · מסחרי"
+const clsLabel=r=>{const p=projOf(r),c=clsOf(r).v;if(!p)return c;if(!c)return p;
+  if(c==="ביתי"&&/^בית/.test(p))return "ביתי"+p.replace(/^בית(\s*מגורים)?/,"");
+  if(c==="מסחרי"&&/^מסחרי/.test(p))return p;return p+" · "+c;};
+const clsBadge=r=>{const t=clsLabel(r),c=clsOf(r).v;if(!t)return"";return `<span class="ptype ${c==="ביתי"?"home":c?"biz":""}" title="${esc(["אופי הפרויקט: "+(projOf(r)||"לא ידוע"),c].filter(Boolean).join(" · "))}">${esc(t)}</span>`;};
+let clsF="all";
 // לפי הספק DC: עד 25 קו״ט ביתי, מעל – מסחרי (מהתיק המקושר, ואם אין – מההספק המוערך בלוח)
 const SITE_KW=25;
-const siteOf=i=>{if(i.siteType)return{v:i.siteType,auto:false};const r=i.clientId&&rows.find(x=>x.id===i.clientId),k=parseFloat(r&&r.dcKw)||parseFloat(i.kw);return k>0?{v:k<=SITE_KW?"ביתי":"מסחרי",auto:true}:{v:"",auto:false};};
+const siteOf=i=>{if(i.siteType)return{v:i.siteType,auto:false};const r=i.clientId&&rows.find(x=>x.id===i.clientId);{const c=clsOf(r);if(c.v)return{v:c.v,auto:true};}const k=parseFloat(r&&r.dcKw)||parseFloat(i.kw);return k>0?{v:k<=SITE_KW?"ביתי":"מסחרי",auto:true}:{v:"",auto:false};};
 const BCOLS=[["name","שם לקוח"],["date","תאריך"],["site","ביתי / מסחרי"],["kw","הספק מוערך"],["panel","סוג פאנל"],["inverter","סוג ממיר"],["installer","מתקין"],["status","סטטוס"],["opsNotes","הערות תפעול"],["payStatus","סטטוס גבייה"]];
 const BCOL_L=Object.fromEntries(BCOLS);
 const bVal=(i,k)=>k==="site"?siteOf(i).v:k==="status"?(ISC[i.status]||ISC.planned).l:k==="date"?(i.date?fmtIso(i.date):""):String(i[k]??"").trim();
@@ -367,7 +381,7 @@ const nq=x=>String(x||"").toLowerCase().replace(/["'״׳`]/g,"").replace(/(\d)[\
 const qWords=()=>nq($("q").value.trim()).split(/\s+/).filter(Boolean);
 const hasAll=(h,w)=>w.every(x=>h.includes(x));
 const digits=p=>nq(String(p||"").replace(/\D/g,""));
-const hayClient=r=>nq([r.name,r.address,r.phone,r.meterNumber,r.notes,r.pvRef,r.soNumber,r.soNumbersAll,r.contractNo,r.ownerId,r.billName,r.measurer,r.contractor,...(r.pvCandidates||[]).map(c=>c&&c.ref)].join(" "))+" "+digits(r.phone);
+const hayClient=r=>nq([r.name,projOf(r),clsOf(r).v,r.address,r.phone,r.meterNumber,r.notes,r.pvRef,r.soNumber,r.soNumbersAll,r.contractNo,r.ownerId,r.billName,r.measurer,r.contractor,...(r.pvCandidates||[]).map(c=>c&&c.ref)].join(" "))+" "+digits(r.phone);
 const hayInbox=i=>nq([i.name,i.address,i.phone,i.ref,i.so,i.meter,i.assignedTo].join(" "))+" "+digits(i.phone);
 const hayInst=i=>nq([i.name,i.soNumber,i.installer,i.opsNotes,i.payStatus,i.panel,i.inverter].join(" "));
 let qSel=0;
@@ -388,6 +402,7 @@ function renderList(){
   const words=qWords();
   let vis=rows.filter(r=>!words.length||hasAll(hayClient(r),words));
   if(!isOffice()&&!words.length)vis=vis.filter(inField);
+  if(isOffice()&&clsF!=="all")vis=vis.filter(r=>(clsOf(r).v||"none")===clsF);
   if(words.length){}else if(!isOffice())vis=vis.filter(r=>!!doneAt(r)===(stageF==="done"));else if(stageF==="incomplete")vis=vis.filter(r=>stage(r)!=="pool"&&missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
   const ord={ready:0,approved:1,layout:2,scheduled:3,new:4,done:5,pool:6};
   const wr=r=>r.installWhen==="now"?0:r.installWhen==="future"?2:1;
@@ -395,6 +410,8 @@ function renderList(){
   vis.sort((a,b)=>(ord[stage(a)]-ord[stage(b)])||((+b.order||0)-(+a.order||0)));
   $("listTitle").firstChild.textContent=(!isOffice()?(words.length?"תוצאות חיפוש ":stageF==="done"?"עבודות שהסתיימו ":"תיקים לביצוע "):stageF==="all"?"כל התיקים ":SC[stageF].l+" ");
   $("listSum").textContent=vis.length+" תיקים"+(isOffice()&&stageF!=="all"?" · לחיצה נוספת על השלב מבטלת את הסינון":"");
+  {const cb=$("clsBar");if(cb){cb.hidden=!isOffice();if(isOffice()){const base=rows.filter(r=>!words.length||hasAll(hayClient(r),words)),n=k=>base.filter(r=>(clsOf(r).v||"none")===k).length;
+    cb.innerHTML=[["all","הכל",base.length],["ביתי","ביתי",n("ביתי")],["מסחרי","מסחרי",n("מסחרי")],["none","לא ידוע",n("none")]].map(([k,l,c])=>`<button type="button" data-cls="${k}" aria-pressed="${clsF===k}">${l} (${c})</button>`).join("");}}}
   if(!vis.length){$("list").innerHTML=`<div class="empty">${rows.length?"אין תיקים שמתאימים לסינון.":"עדיין אין תיקים."}</div>`;return;}
   if(!isOffice()){$("list").innerHTML=vis.map(fieldCard).join("");return;}
   const LIM=listAll||words.length?vis.length:40,more=vis.length-LIM;
@@ -402,7 +419,7 @@ function renderList(){
     const s=SC[stage(r)],L=curLay(r),m=missing(r),nav=wazeUrl(r);
     const field=!isOffice();
     return `<article class="card" style="--c:${s.c}">
-      <div class="top"><div><h3 class="name">${isReady(r)?LAMP:""}${esc(r.name)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div><span class="chip" style="--c:${s.c}">${s.l}</span></div>
+      <div class="top"><div><h3 class="name">${isReady(r)?LAMP:""}${esc(r.name)} ${clsBadge(r)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div><span class="chip" style="--c:${s.c}">${s.l}</span></div>
       <div class="meta">
         ${isUpg(r)&&!r.pvApproved?`<span class="tag ok">שדרוג – ללא PV ומונה</span>`:`<span class="tag ${r.pvApproved?"ok":""}">${r.pvApproved?"✓ PV מאושר":"PV: ממתין"}</span>`}${r.soNumber?`<span class="tag"><i>פריוריטי:</i> ${esc(r.soNumber)}</span>`:(isOffice()?`<span class="tag miss">אין מס׳ הזמנה בפריוריטי</span>`:"")}
         ${r.meterNumber?`<span class="tag"><i>מונה:</i> ${esc(r.meterNumber)}</span>`:""}
@@ -502,7 +519,7 @@ function renderFile(){
   const map=mapUrl(r),nav=wazeUrl(r),EF=r.entryForm||{};
   $("fileSheet").style.setProperty("--c",s.c);
   $("fileSheet").innerHTML=`
-  <div class="shead"><div><h2 id="fTitle">${esc(r.name||"תיק חדש")}</h2><div class="addr">${esc(r.address||"")}${r.order?" · #"+esc(r.order):""}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
+  <div class="shead"><div><h2 id="fTitle">${esc(r.name||"תיק חדש")} ${clsBadge(r)}</h2><div class="addr">${esc(r.address||"")}${r.order?" · #"+esc(r.order):""}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
   ${stepsHtml(r)}
 
   ${(()=>{const A=r.adminNote||{},nd=isNadav()&&w&&off;return off&&(nd||A.text||A.flag)?`<section class="blk" id="sec-admin" style="border-inline-start:4px solid var(--g4)"><h3>הערת מנהל ${A.at?`<span class="hint">${fmtD(A.at)}${A.byName?" · "+esc(A.byName):""}</span>`:""}</h3>
@@ -515,6 +532,8 @@ function renderFile(){
     ${fld("roofLocation","מיקום הגג הרלוונטי",r,{full:1,area:1,ph:"איזה גג / מבנה, צד, הערות גישה",fieldEdit:1})}
     ${fld("roofGeo","נ״צ או כתובת לניווט",r,{ltr:1,ph:"31.668, 34.571",fieldEdit:1})}
     ${fld("roof","סוג גג",r,{select:ROOF,fieldEdit:1})}${off?fld("measurer","נשלח למדידה אצל",r,{office:1}):""}
+    ${off?`<label class="f">אופי הפרויקט<select data-f="structure" ${W()?"":"disabled"}><option value="">${(()=>{const a=projOf({...r,structure:""});return a?"מפריוריטי – "+esc(a):"לא נקבע";})()}</option>${STRUCT.map(x=>`<option ${x===r.structure?"selected":""}>${x}</option>`).join("")}${r.structure&&!STRUCT.includes(r.structure)?`<option selected>${esc(r.structure)}</option>`:""}</select></label>`:""}
+    ${off?`<label class="f">ביתי / מסחרי<select data-f="siteClass" ${W()?"":"disabled"}><option value="">${(()=>{const a=clsOf({...r,siteClass:""}).v;return a?"אוטומטי – "+a:"לא ידוע (חסר אופי הפרויקט)";})()}</option>${SITE.map(x=>`<option ${x===r.siteClass?"selected":""}>${x}</option>`).join("")}</select></label>`:""}
     ${off?fld("notes","הערות משרד (השטח לא רואה)",r,{full:1,area:1,office:1}):""}
     ${off||r.fieldNote?fld("fieldNote",off?"הערה לשטח (מוצגת בפאנל השטח)":"הערה מהמשרד",r,{full:1,area:1,office:1}):""}
   </div><div class="linkrow">${map?`<a href="${esc(map)}" target="_blank" rel="noopener">📍 מפה</a>`:""}${nav?`<a href="${esc(nav)}" target="_blank" rel="noopener">🚗 ניווט בוויז</a>`:""}${r.phone&&telHref(r.phone)?`<a href="${telHref(r.phone)}" dir="ltr">${esc(r.phone)}</a>`:""}</div></section>
@@ -650,7 +669,7 @@ function pvBlock(r){if(isUpg(r)&&!r.pvFile)return"";const c=(r.pvCandidates||[])
 function fieldCard(r){
   const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),L=curLay(r),c=d?"var(--ok)":siteDone(r)||L?"var(--g2)":"var(--sun)";
   const noTel=!tel&&!d;
-  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
+  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)} ${clsBadge(r)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
     ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}${FD[r.id]&&FD[r.id].pending?`<p class="hint" style="margin:0;color:var(--bad)">⏳ סימונים שמורים בטלפון ממתינים לקליטה</p>`:""}
     ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}</div>`:""}
     <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
@@ -1151,6 +1170,7 @@ function showSettings(){conTplDraft=null;
 /* ---------- events ---------- */
 document.addEventListener("click",async e=>{
   const t=e.target;
+  {const cs=t.closest("[data-cls]");if(cs){clsF=cs.dataset.cls;renderList();return;}}
   const fs=t.closest("[data-fseg]");if(fs){stageF=fs.dataset.fseg;renderPipe();renderList();return;}
   const pr=t.closest("[data-pri]");if(pr&&isOffice()&&W()){await askPriority(pr.dataset.pri);return;}
   const pb=t.closest("[data-panel]");if(pb){if(!officeRole())return;panel=pb.dataset.panel;try{localStorage.setItem("hz_panel",panel);}catch(_){}stageF="all";renderAll();return;}

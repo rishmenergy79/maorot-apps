@@ -1,7 +1,7 @@
 // שומר את מסך האפליקציה כדי שייפתח מיד גם בקליטה חלשה.
 // נתונים וקבצים של לקוחות לא נשמרים כאן.
-const CACHE = "hatzavot-5365abc253";
-const SHELL = ["index.html", "lib/supabase.js?v=cd6b2c2015", "config.js?v=0aa6f50b72", "backend.js?v=c0a9c81eef", "app.js?v=54fa6b2643", "logo.png", "icons/icon-192.png",
+const CACHE = "hatzavot-183baa0396";
+const SHELL = ["index.html", "lib/supabase.js?v=cd6b2c2015", "config.js?v=0aa6f50b72", "backend.js?v=db5f148302", "app.js?v=41bc0e6f38", "logo.png", "icons/icon-192.png",
   "fonts/heebo-he.woff2", "fonts/heebo-la.woff2", "fonts/Futurism-Bold.woff2", "fonts/Futurism-Regular.woff2"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, { cache: "no-cache" })).catch(x => { if (/\.(html|js)/.test(u)) throw x; }))))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys()

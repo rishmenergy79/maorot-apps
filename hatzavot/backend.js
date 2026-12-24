@@ -12,7 +12,7 @@
   });
   const toEmail = l => { l = String(l || "").trim().toLowerCase(); return l.includes("@") ? l : l + "@hatzavot.invalid"; };
   const fail = e => { const m = String(e && e.message || e || ""), c = e && e.code;
-    const x = new Error(m); x.code = c === "42501" || /not_allowed|must_change/.test(m) ? "permission_denied" : c === "40001" ? "conflict" : "unavailable"; return x; };
+    const x = new Error(m); x.code = c === "42501" || /not_allowed|must_change/.test(m) ? "permission_denied" : (c === "40001" || c === "PT409") ? "conflict" : "unavailable"; return x; };
 
   /* ---------- documents: a local copy, refreshed by "what changed since" ---------- */
   const docs = new Map(); let seq = 0, loaded = false, timer = null, running = null, live = false, onDenied = null;
