@@ -300,7 +300,7 @@ begin
     v_coll := left(v_path, length(v_path) - length(v_id) - 1);
     select * into cur from public.hz_docs where path = v_path for update;
     if o ? 'ifVersion' and (cur.path is null or cur.deleted or cur.version <> (o->>'ifVersion')::int) then
-      raise exception 'conflict' using errcode = '40001'; end if;
+      raise exception 'conflict' using errcode = 'PT409'; end if;
 
     if not off then
       if v_coll = 'clients' then
