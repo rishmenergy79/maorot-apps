@@ -305,7 +305,7 @@ const backupBtn=r=>{if(!isOffice())return"";const on=isBackup(r),b=r.backupOrder
 let clsF="all";
 // לפי הספק DC: עד 25 קו״ט ביתי, מעל – מסחרי (מהתיק המקושר, ואם אין – מההספק המוערך בלוח)
 const SITE_KW=25;
-const siteOf=i=>{if(i.siteType)return{v:i.siteType,auto:false};const r=i.clientId&&rows.find(x=>x.id===i.clientId);{const c=clsOf(r);if(c.v)return{v:c.v,auto:true};}const k=parseFloat(r&&r.dcKw)||parseFloat(i.kw);return k>0?{v:k<=SITE_KW?"ביתי":"מסחרי",auto:true}:{v:"",auto:false};};
+const siteOf=i=>{if(i.siteType)return{v:i.siteType,auto:false};const r=i.clientId&&allRows.find(x=>x.id===i.clientId);{const c=clsOf(r);if(c.v)return{v:c.v,auto:true};}const k=parseFloat(r&&r.dcKw)||parseFloat(i.kw);return k>0?{v:k<=SITE_KW?"ביתי":"מסחרי",auto:true}:{v:"",auto:false};};
 const BCOLS=[["name","שם לקוח"],["date","תאריך"],["site","ביתי / מסחרי"],["kw","הספק מוערך"],["panel","סוג פאנל"],["inverter","סוג ממיר"],["installer","מתקין"],["status","סטטוס"],["opsNotes","הערות תפעול"],["payStatus","סטטוס גבייה"]];
 const BCOL_L=Object.fromEntries(BCOLS);
 const bVal=(i,k)=>k==="site"?siteOf(i).v:k==="status"?(ISC[i.status]||ISC.planned).l:k==="date"?(i.date?fmtIso(i.date):""):String(i[k]??"").trim();
@@ -409,11 +409,16 @@ async function opsBell(btn){const id=btn.dataset.opsbell,i=installs.find(x=>x.id
 async function bellDone(btn){const id=btn.dataset.belldone,i=installs.find(x=>x.id===id);if(!bellOpen(i)||!W()||btn.disabled)return;btn.disabled=true;
   const v={...i.opsBell,doneAt:now(),doneBy:myNm||""};
   try{await bellWrite(id,v,"הערת תפעול סומנה כטופלה");setBell(id,v);const m=$("opsMsg");if(m)m.textContent="";}catch(_){btn.disabled=false;toast("הסימון לא נשמר, נסו שוב.");}}
+// קישור התקנה לתיק: קודם לפי מספר הזמנה, אחר כך לפי שם זהה (בלי גרשיים, מקפים ורווחים). רק כשיש תיק אחד מתאים
+const sqName=x=>String(x||"").replace(/["'״׳`´’\-–—().,/\s]/g,"").replace(/^משפחת/,"");
+const sosOf=r=>[r.soNumber,...String(r.soNumbersAll||"").split(/[^A-Za-z0-9]+/)].filter(x=>/^SO\d+$/.test(x||""));
+function fileFor(i,name){const so=i&&(i.soNumber||i.priSo||i.priNotesSo);if(so){const m=allRows.filter(r=>sosOf(r).includes(so));if(m.length===1)return{r:m[0],n:1};}
+  const q=sqName(name),m=q?rows.filter(r=>sqName(r.name)===q):[];return{r:m.length===1?m[0]:null,n:m.length};}
 function showInstall(id,pre){
   const i=id?installs.find(x=>x.id===id):{status:"planned",...(pre||{})};if(!i)return;
   const w=W(),ro=w?"":"readonly";
   const inst=[...new Set(["חגי","ויקי",...String(settings.contractors||"").split(",").map(x=>x.trim()).filter(Boolean),...installs.map(x=>x.installer).filter(Boolean)])];
-  const cl=i.clientId?rows.find(r=>r.id===i.clientId):null;
+  const cl=i.clientId?allRows.find(r=>r.id===i.clientId):null,fnd=cl?{r:null,n:0}:fileFor(i,i.name),sel=(cl||fnd.r||{}).id;
   mini(`<div class="shead"><h2>${id?"התקנה – "+esc(i.name||""):"התקנה חדשה"}</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
   <div class="grid">
     <label class="f">שם לקוח<input id="iName" value="${esc(i.name||"")}" list="iClients" ${ro}></label>
@@ -428,7 +433,7 @@ function showInstall(id,pre){
     <label class="f">חודש (אם אין עדיין תאריך)<input id="iMonth" type="month" value="${esc(i.month||(i.date||"").slice(0,7)||ym(bMonth||new Date()))}" ${ro}></label>
     <div class="f full"><div class="opsh"><label for="iOps">הערות תפעול</label>${w&&id?`<button type="button" class="opsb" data-opsbell="${esc(id)}" title="שומר את ההערה ושולח לנדב התראה עם התוספת. תזכורת כל 24 שעות עד סימון טופל">🔔 עדכון נדב</button>`:""}<span class="hint" id="opsMsg" role="status"></span></div><textarea id="iOps" ${ro}>${esc(i.opsNotes||"")}</textarea>${id?`<div id="iBell" data-iid="${esc(id)}" style="margin-top:6px" hidden></div>`:""}</div>
     <label class="f full">סטטוס גבייה<input id="iPay" value="${esc(i.payStatus||"")}" ${ro}></label>
-    <label class="f full">קישור לתיק<select id="iClient" ${w?"":"disabled"}><option value="">ללא תיק</option>${rows.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),"he")).map(r=>`<option value="${esc(r.id)}" ${r.id===i.clientId?"selected":""}>${esc(r.name)}${r.address?" · "+esc(r.address):""}</option>`).join("")}</select></label>
+    <label class="f full">קישור לתיק<select id="iClient" ${w?"":"disabled"}><option value="">ללא תיק</option>${rows.concat([cl||fnd.r].filter(r=>r&&r.removedAt)).sort((a,b)=>String(a.name).localeCompare(String(b.name),"he")).map(r=>`<option value="${esc(r.id)}" ${r.id===sel?"selected":""}>${esc(r.name)}${r.address?" · "+esc(r.address):""}${r.soNumber?" · "+esc(r.soNumber):""}${r.removedAt?" (הוסר מהרשימה)":""}</option>`).join("")}</select>${fnd.r?'<span class="hint">התיק זוהה אוטומטית. הקישור יישמר בלחיצה על שמירה.</span>':!cl&&fnd.n>1?`<span class="hint">יש ${fnd.n} תיקים בשם הזה. צריך לבחור לפי מספר ההזמנה.</span>`:""}</label>
   </div>
   <datalist id="iClients">${rows.map(r=>`<option value="${esc(r.name)}">`).join("")}</datalist><datalist id="iInstL">${inst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
   ${Array.isArray(i.log)&&i.log.length?`<section class="blk"><h3>לוג ההתקנה</h3>${i.log.map(x=>`<p style="margin:4px 0">${esc(x.text||"")} <span class="hint">· נרשם ${fmtD(x.at)}${x.by?" · "+esc(x.by):""}</span></p>`).join("")}</section>`:""}
@@ -440,7 +445,7 @@ async function saveInstall(id){
   const v=x=>($(x)||{}).value?.trim?.()??"";
   let clientId=v("iClient");const name=v("iName");
   if(!name){$("iName").focus();return;}
-  if(!clientId){const r=rows.find(r=>norm(r.name)===norm(name));if(r)clientId=r.id;}
+  {const o=id&&installs.find(x=>x.id===id);if(!clientId&&!(o&&o.clientId)&&!(o&&fileFor(o,o.name).r)){const f=fileFor(o,name).r;if(f)clientId=f.id;}} // מי שבחר "ללא תיק" – נשאר בלי תיק
   const date=v("iDate"),d={name,date,month:date?date.slice(0,7):v("iMonth"),kw:v("iKw"),panel:v("iPanel"),inverter:v("iInv"),installer:v("iInst"),status:v("iStatus")||"planned",siteType:v("iSite")||null,opsNotes:v("iOps"),payStatus:v("iPay"),clientId:clientId||null,updatedAt:now(),updatedBy:me&&me.id||null};
   {const old=id?installs.find(x=>x.id===id):null;if(!old||(old.opsNotes||"")!==d.opsNotes)d.opsNotesAt=d.opsNotes?now():null;}
   try{if(id)await db.collection("installs").doc(id).update(d);else await db.collection("installs").add({...d,createdAt:now(),createdBy:me&&me.id||null});
@@ -585,7 +590,7 @@ function photoStrip(r,field,label){
 let admDraft=null;
 for(const ev of["input","change"])document.addEventListener(ev,e=>{if(openId&&(e.target.id==="admText"||e.target.id==="admFlag"))admDraft={id:openId,text:$("admText").value,flag:$("admFlag").value};});
 function renderFile(){
-  const r=rows.find(x=>x.id===openId);
+  const r=rows.find(x=>x.id===openId)||(isOffice()?allRows.find(x=>x.id===openId):null); // תיק שהוסר נפתח מההתקנה, לצפייה
   if(!r){$("fileDlg").hidden=true;openId=null;return;}
   if(!isOffice()){renderField(r);return;}
   const st=stage(r),s=SC[st],w=W(),off=isOffice();
@@ -696,6 +701,8 @@ function renderFile(){
   </section>
 
   ${off&&w?`<div class="actions"><button class="btn danger sm" type="button" data-delask>מחיקת התיק</button><span id="delZone"></span></div>`:""}`;
+  if(r.removedAt){const F=$("fileSheet");F.querySelectorAll("input,select,textarea,button:not([data-close]):not([data-photo]):not([data-docview]):not([data-bid])").forEach(e=>{e.disabled=true;});
+    F.querySelector(".shead").insertAdjacentHTML("afterend",`<div class="folr" style="margin:8px 0"><b>התיק הוסר מהרשימה</b><small>${fmtD(r.removedAt)}${r.removedByName?" · "+esc(r.removedByName):""}${r.removedReason?" · "+esc(r.removedReason):""} · מוצג לצפייה בלבד</small>${w?`<span class="yn2"><button type="button" class="okb" data-unrm="${esc(r.id)}">החזרת התיק</button></span>`:""}</div>`);}
 }
 function openFile(id,jump){openId=id;fEditLay=false;fLayFile=null;fLay={};watchEfLog(id);$("fileDlg").hidden=false;renderFile();$("fileSheet").scrollTop=0;if(jump){const el=$("sec-"+jump);if(el)el.scrollIntoView({block:"start"});}}
 function closeFile(){$("fileDlg").hidden=true;openId=null;}
@@ -1328,7 +1335,7 @@ document.addEventListener("click",async e=>{
     const mm=readyMissing(r);
     mini(`<div class="shead"><h2>העברה לקבלן – ${esc(r.name)}</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${mm.length?`<p class="hint" style="color:var(--bad)">שימו לב – חסר בתיק: ${esc(mm.join(", "))}. אפשר להעביר בכל זאת.</p>`:`<p class="hint" style="color:var(--ok)">${LAMP}התיק מלא – כל השדות והחומרים קיימים.</p>`}<p class="hint">הסימון רק מתעד שהתיק הועבר. האפליקציה לא שולחת לקבלן כלום.</p>${r.installWhen?"":`<p style="color:var(--bad)"><b>שגיאה: ${WHEN_ERR}.</b> לא ניתן להעביר לקבלן לפני שמסמנים בתיק "התקנה מידית" או "התקנה עתידית".</p>`}<label class="f">שם הקבלן<input id="cName" value="${esc(r.contractor||"")}" placeholder="${esc(settings.contractors||"")}"></label><div class="actions"><span></span>${r.installWhen?`<button class="btn primary" type="button" data-sendok="${esc(r.id)}">אישור העברה</button>`:`<button class="btn" type="button" data-open="${esc(r.id)}" data-closemini>פתיחת התיק</button>`}</div>`,"var(--g3)");return;}
   const so=t.closest("[data-sendok]");if(so){const r0=rows.find(x=>x.id===so.dataset.sendok);if(r0&&!r0.installWhen){toast("לא נשלח לקבלן – "+WHEN_ERR);return;}let nm="";try{const ps=me&&me.id&&window.__user?await window.__user.profiles([me.id]):null;nm=ps&&ps[me.id]&&ps[me.id].name||"";}catch(_){}await patch(so.dataset.sendok,{sentToContractorAt:now(),sentToContractorBy:me&&me.id||null,sentToContractorByName:nm,contractor:$("cName").value.trim()});closeMini();return;}
-  {const rb=t.closest("[data-rmfile]");if(rb&&W()){const rid=rb.dataset.rmfile||openId;const r=rows.find(x=>x.id===rid);if(!r)return;mini(`<div class="shead"><h2>הסרת תיק – ${esc(r.name)}</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p class="hint">התיק יוסתר במשרד, בפאנל השטח ובלוח ההתקנות. הנתונים לא נמחקים, ואפשר לשחזר אותו מ"תיקים שהוסרו".</p><label class="f full">סיבה<input id="rmWhy" type="text" placeholder="למשל: ההזמנה בוטלה / תיק כפול"></label><div class="linkrow"><button class="btn primary" type="button" data-rmok="${esc(r.id)}">הסרה</button><button class="btn" type="button" data-closemini>ביטול</button></div>`,"var(--bad)");return;}}
+  {const rb=t.closest("[data-rmfile]");if(rb&&W()){const rid=rb.dataset.rmfile||openId;const r=rows.find(x=>x.id===rid);if(!r)return;mini(`<div class="shead"><h2>הסרת תיק – ${esc(r.name)}</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p class="hint">התיק יירד מרשימות המשרד ומפאנל השטח. אם הוא מקושר להתקנה בלוח, הקישור נשאר ואפשר לפתוח אותו משם. הנתונים לא נמחקים, ואפשר לשחזר אותו מ"תיקים שהוסרו".</p><label class="f full">סיבה<input id="rmWhy" type="text" placeholder="למשל: ההזמנה בוטלה / תיק כפול"></label><div class="linkrow"><button class="btn primary" type="button" data-rmok="${esc(r.id)}">הסרה</button><button class="btn" type="button" data-closemini>ביטול</button></div>`,"var(--bad)");return;}}
   {const rk=t.closest("[data-rmok]");if(rk&&W()){const id=rk.dataset.rmok,why=(($("rmWhy")||{}).value||"").trim();const ok=await patch(id,{removedAt:now(),removedBy:me&&me.id||null,removedByName:myNm||"",removedReason:why});closeMini();if(ok&&openId===id)closeFile();return;}}
   {const ur=t.closest("[data-unrm]");if(ur&&W()){const ok=await patch(ur.dataset.unrm,{removedAt:null,removedBy:null,removedByName:"",removedReason:""});if(ok){const row=ur.closest("[data-rmrow]");if(row)row.remove();}return;}}
   if(t.closest("[data-rmlist]")&&isOffice()){const L=allRows.filter(r=>r.removedAt).sort((a,b)=>b.removedAt-a.removedAt);mini(`<div class="shead"><h2>תיקים שהוסרו (${L.length})</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${L.length?L.map(r=>`<div class="linkrow" data-rmrow><span><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""} · ${fmtD(r.removedAt)}${r.removedByName?" · "+esc(r.removedByName):""}${r.removedReason?" · "+esc(r.removedReason):""}</span>${W()?`<button class="btn sm" type="button" data-unrm="${esc(r.id)}">שחזור</button>`:""}</div>`).join(""):'<p class="hint">אין תיקים שהוסרו.</p>'}`,"var(--g4)");return;}
