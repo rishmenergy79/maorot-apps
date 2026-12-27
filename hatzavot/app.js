@@ -125,7 +125,7 @@ async function autoMatch(){
 async function notify(id,data){try{await db.collection("notifications").doc(id).set({read:false,sentAt:null,at:now(),...data});}catch(_){}}
 
 /* ---------- writes ---------- */
-function toast(t){let e=document.getElementById("toastBox");if(!e){e=document.createElement("div");e.id="toastBox";e.setAttribute("role","status");e.style.cssText="position:fixed;bottom:18px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:#d32f2f;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25)";document.body.appendChild(e);}e.textContent=t;e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>{e.hidden=true;},4000);}
+function toast(t,ok){let e=document.getElementById("toastBox");if(!e){e=document.createElement("div");e.id="toastBox";e.setAttribute("role","status");e.style.cssText="position:fixed;bottom:18px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:#d32f2f;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25)";document.body.appendChild(e);}e.style.background=ok?"#15803d":"#d32f2f";e.textContent=t;e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>{e.hidden=true;},4000);}
 async function patch(id,data,quiet){
   try{await db.collection("clients").doc(id).update({...data,updatedAt:now()});return true;}
   catch(err){if(!quiet||err&&err.code==="permission_denied")toast(err&&err.code==="permission_denied"?"אין הרשאה לעדכן את השדה הזה":navigator.onLine===false?"אין קליטה – השינוי לא נשמר. נסו שוב כשהקליטה תחזור":"השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}
@@ -531,6 +531,9 @@ function photoStrip(r,field,label){
   const add=assets&&W()?`<button class="addph" type="button" data-addphoto="${esc(field)}" ${busy[k]?"disabled":""}>${busy[k]?"מעלה…":"+ "+label}</button>`:"";
   return `<div class="photos">${ph.map((p,i)=>`<button class="th" type="button" data-photo="${esc(field)}" data-i="${i}" title="${esc(p.name||"")}"><img data-bsrc="${esc(p.id)}" alt="${esc(label)}" loading="lazy"></button>`).join("")}${add}${!ph.length&&!add?'<span class="hint">אין תמונות</span>':""}</div>`;
 }
+// הערת מנהל שעוד לא נשמרה נשארת גם כשהתיק מצויר מחדש, עד שהשמירה מצליחה
+let admDraft=null;
+for(const ev of["input","change"])document.addEventListener(ev,e=>{if(openId&&(e.target.id==="admText"||e.target.id==="admFlag"))admDraft={id:openId,text:$("admText").value,flag:$("admFlag").value};});
 function renderFile(){
   const r=rows.find(x=>x.id===openId);
   if(!r){$("fileDlg").hidden=true;openId=null;return;}
@@ -544,8 +547,8 @@ function renderFile(){
   <div class="shead"><div><h2 id="fTitle">${esc(r.name||"תיק חדש")} ${clsBadge(r)}${agentTag(r)}</h2><div class="addr">${esc(r.address||"")}${r.order?" · #"+esc(r.order):""}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
   ${stepsHtml(r)}
 
-  ${(()=>{const A=r.adminNote||{},nd=isNadav()&&w&&off;return off&&(nd||A.text||A.flag)?`<section class="blk" id="sec-admin" style="border-inline-start:4px solid var(--g4)"><h3>הערת מנהל ${A.at?`<span class="hint">${fmtD(A.at)}${A.byName?" · "+esc(A.byName):""}</span>`:""}</h3>
-    ${nd?`<label class="f full"><textarea id="admText" placeholder="הערת מנהל לתיק">${esc(A.text||"")}</textarea></label><label class="f full">פעולה<select id="admFlag"><option value="">—</option>${ADM_OPTS.map(o=>`<option ${A.flag===o?"selected":""}>${esc(o)}</option>`).join("")}</select></label><div class="linkrow"><button class="btn sm primary" type="button" data-admsave>שמירת הערת מנהל</button><span class="hint">רק נדב יכול לשנות</span></div>`
+  ${(()=>{const A=r.adminNote||{},nd=isNadav()&&w&&off,D=admDraft&&admDraft.id===r.id?admDraft:{text:A.text||"",flag:A.flag||""};return off&&(nd||A.text||A.flag)?`<section class="blk" id="sec-admin" style="border-inline-start:4px solid var(--g4)"><h3>הערת מנהל ${A.at?`<span class="hint">${fmtD(A.at)}${A.byName?" · "+esc(A.byName):""}</span>`:""}</h3>
+    ${nd?`<label class="f full"><textarea id="admText" placeholder="הערת מנהל לתיק">${esc(D.text)}</textarea></label><label class="f full">פעולה<select id="admFlag"><option value="">—</option>${ADM_OPTS.map(o=>`<option ${D.flag===o?"selected":""}>${esc(o)}</option>`).join("")}</select></label><div class="linkrow"><button class="btn sm primary" type="button" data-admsave>שמירת הערת מנהל</button><span class="hint">רק נדב יכול לשנות</span></div>`
     :`${A.text?`<p style="margin:4px 0;white-space:pre-wrap">${esc(A.text)}</p>`:""}${A.flag?`<span class="tag ok">${esc(A.flag)}</span>`:""}<p class="hint">רק נדב יכול לשנות.</p>`}</section>`:"";})()}
   <section class="blk"><h3>פרטי לקוח ומיקום</h3><div class="grid">
     ${fld("name","שם לקוח",r,{office:1})}${fld("phone","טלפון",r,{office:1,ltr:1})}
@@ -1273,7 +1276,7 @@ document.addEventListener("click",async e=>{
   {const ur=t.closest("[data-unrm]");if(ur&&W()){const ok=await patch(ur.dataset.unrm,{removedAt:null,removedBy:null,removedByName:"",removedReason:""});if(ok){const row=ur.closest("[data-rmrow]");if(row)row.remove();}return;}}
   if(t.closest("[data-rmlist]")&&isOffice()){const L=allRows.filter(r=>r.removedAt).sort((a,b)=>b.removedAt-a.removedAt);mini(`<div class="shead"><h2>תיקים שהוסרו (${L.length})</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${L.length?L.map(r=>`<div class="linkrow" data-rmrow><span><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""} · ${fmtD(r.removedAt)}${r.removedByName?" · "+esc(r.removedByName):""}${r.removedReason?" · "+esc(r.removedReason):""}</span>${W()?`<button class="btn sm" type="button" data-unrm="${esc(r.id)}">שחזור</button>`:""}</div>`).join(""):'<p class="hint">אין תיקים שהוסרו.</p>'}`,"var(--g4)");return;}
   if(t.closest("[data-unsend]")){await patch(openId,{sentToContractorAt:null,sentToContractorBy:null,sentToContractorByName:""});return;}
-  if(t.closest("[data-admsave]")&&isNadav()){const r=rows.find(x=>x.id===openId)||{};const tx=$("admText").value.trim(),fl=$("admFlag").value;await patch(openId,{adminNote:{text:tx,flag:fl,at:now(),by:me&&me.id||null,byName:myNm,prevFlag:(r.adminNote&&r.adminNote.flag)||""}});
+  if(t.closest("[data-admsave]")&&isNadav()){const r=rows.find(x=>x.id===openId)||{};const id=openId,D=admDraft&&admDraft.id===id?admDraft:{text:$("admText").value,flag:$("admFlag").value};const ok=await patch(id,{adminNote:{text:D.text.trim(),flag:D.flag,at:now(),by:me&&me.id||null,byName:myNm,prevFlag:(r.adminNote&&r.adminNote.flag)||""}});if(ok){if(admDraft===D)admDraft=null;toast("הערת המנהל נשמרה",true);}
     return;}
   const pk=t.closest("[data-pvpick]");if(pk&&isOffice()){const r=rows.find(x=>x.id===openId),c=r&&(r.pvCandidates||[])[+pk.dataset.pvpick];if(c&&c.file){const nm=await myName();await patch(openId,{pvFile:c.file,pvChoiceRef:c.ref||"",pvChoiceAt:now(),pvChoiceBy:me&&me.id||null,pvChoiceByName:nm});}return;}
   if(t.closest("[data-manok]")&&isOffice()){const r=rows.find(x=>x.id===openId);const mm=r?READY_REQ.filter(x=>MAN_SKIP.includes(x[0])&&!x[1](r)).map(x=>x[0]):[];const nm=await myName();await patch(openId,{manualOk:{at:now(),by:me&&me.id||null,byName:nm,missing:mm}});return;}
@@ -1350,7 +1353,8 @@ $("q").addEventListener("keydown",e=>{const b=[...$("qRes").querySelectorAll("[d
   else if(e.key==="Escape"){$("qRes").hidden=true;}});
 $("q").addEventListener("focus",()=>{if($("q").value.trim())renderQRes();});
 document.addEventListener("click",e=>{if(e.target.closest("[data-qhit]")){setTimeout(()=>{$("qRes").hidden=true;},0);return;}if(!e.target.closest(".qwrap"))$("qRes").hidden=true;});
-document.addEventListener("focusout",()=>{setTimeout(()=>{if(openId&&!sheetFocused())renderFile();},50);});
+// never between press and release: the press on a button would be lost, or the field emptied before it is read
+document.addEventListener("focusout",()=>{const go=()=>{if(press&&Date.now()-press<1500){setTimeout(go,60);return;}if(openId&&!sheetFocused())renderFile();};setTimeout(go,50);});
 document.addEventListener("input",e=>{
   if(e.target.id==="q"){qSel=0;renderQRes();renderList();if(isOffice())renderInbox();return;}
   if(e.target.id==="mSearch"){const q=e.target.value.trim(),it=e.target.dataset.item;
