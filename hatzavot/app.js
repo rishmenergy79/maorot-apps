@@ -345,7 +345,7 @@ function renderBoard(){
   $("bAdd").hidden=!W();
   const execRows=rows.filter(r=>r.execDate&&!installs.some(i=>i.clientId===r.id&&i.date===r.execDate));
   $("bLegend").innerHTML=IST.map(([k,l,c])=>`<button type="button" class="lg" data-bstat="${k}" style="--c:${c}" aria-pressed="${bStat===k}"><span>${l}</span><b>${installs.filter(i=>(i.status||"planned")===k).length}</b></button>`).join("")+`<button type="button" class="lg exec" data-bstat="exec" style="--c:#0e7490" aria-pressed="${bStat==="exec"}"><span>כניסה לביצוע מתיק</span><b>${execRows.length}</b></button>`;
-  renderBStat(execRows);
+  renderBStat(execRows);renderFollow();
   const first=new Date(bMonth),start=new Date(first);start.setDate(1-first.getDay());
   const last=new Date(bMonth.getFullYear(),bMonth.getMonth()+1,0),end=new Date(last);end.setDate(last.getDate()+(6-last.getDay()));
   const cells=[];for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1))cells.push(new Date(d));
@@ -366,6 +366,23 @@ function renderBoard(){
   if(list.length&&bView==="groups"){$("bTable").innerHTML=bctl+bGroupsHtml(fl)+foot;return;}
   $("bTable").innerHTML=list.length?bctl+`<div class="bwrap"><table class="btab"><thead><tr>${BCOLS.map(([k,l])=>`<th><button type="button" class="thb ${bFilt[k]!=null?"on":""}" data-bcol="${k}" aria-haspopup="menu" title="מיון וסינון לפי ${l}">${l} <span aria-hidden="true">${bSort.k===k?(bSort.dir>0?"▲":"▼"):bFilt[k]!=null?"⏷":"⌄"}</span></button></th>`).join("")}</tr></thead><tbody>${fl.map(i=>{const st=ISC[i.status]||ISC.planned,stp=siteOf(i);return `<tr data-inst="${esc(i.id)}" id="bt_${esc(i.id)}" style="--c:${st.c}"><td><b>${esc(i.name)}</b>${i.clientId?' <span class="hint">· תיק</span>':""}</td><td>${i.date?fmtIso(i.date):'<span class="hint">לא שובץ</span>'}</td><td>${stp.v?`<span class="stype ${stp.v==="מסחרי"?"com":"home"}">${esc(stp.v)}</span>${stp.auto?' <span class="hint">(לפי DC)</span>':""}`:'<span class="hint">—</span>'}</td><td>${esc(i.kw||"")}</td><td>${esc(i.panel||"")}</td><td>${esc(i.inverter||"")}</td><td>${esc(i.installer||"")}</td><td style="color:${st.c};font-weight:700">${esc(st.l)}</td><td>${esc(i.opsNotes||"")}${i.opsNotes?` <span class="hint">(${fmtD(i.opsNotesAt||i.createdAt)})</span>${i.priNotesSyncedAt&&i.priNotesSynced===i.opsNotes?` <span class="hint" title="הועבר להערות רישוי בפריוריטי">✓ פריוריטי</span>`:""}`:""}</td><td>${esc(i.payStatus||"")}</td></tr>`;}).join("")||`<tr><td colspan="${BCOLS.length}" style="text-align:center">אין התקנות שמתאימות לסינון</td></tr>`}</tbody></table></div><div class="bmenu" id="bMenu" hidden role="menu"></div>`+foot:`<div class="empty">אין התקנות בחודש הזה.${w?" אפשר להוסיף עם הכפתור + ליד היום או \"+ התקנה\".":""}</div>`;
 }
+// אחרי "התקנה הסתיימה": התקנת מפסק, ורק כשבוצע – תיאום בודק פרטי. כל סימון נשמר מיד ונרשם בלוג ההתקנה
+const FOL=[["breaker","יש להתקין מפסק"],["inspector","יש לתאם בודק פרטי"]];
+const folDone=(i,k)=>!!(i&&i[k]&&i[k].at),folOpen=i=>stKey(i)==="done"&&!(folDone(i,"breaker")&&folDone(i,"inspector"));
+const folRows=i=>FOL.filter(([k])=>k==="breaker"||folDone(i,"breaker")).map(([k,l])=>{const on=folDone(i,k),x=i[k]||{};
+  return `<div class="folr ${on?"ok":""}"><b>${l}</b>${on?`<small>${fmtD(x.at)}${x.byName?" · "+esc(x.byName):""}</small>`:""}<span class="yn2" role="group" aria-label="${l}"><button type="button" data-fol="${k}" data-iid="${esc(i.id)}" data-v="1" aria-pressed="${on}" ${W()?"":"disabled"}>בוצע</button><button type="button" data-fol="${k}" data-iid="${esc(i.id)}" data-v="" aria-pressed="${!on}" ${W()?"":"disabled"}>לא בוצע</button></span></div>`;}).join("");
+let folShow=true;try{folShow=localStorage.getItem("hz_folShow")!=="0";}catch(_){}
+function renderFollow(){const box=$("bFollow");if(!box)return;const L=installs.filter(folOpen).sort((a,b)=>(b.date||b.month||"").localeCompare(a.date||a.month||""));
+  box.hidden=!L.length;if(!L.length){box.innerHTML="";return;}
+  const n=L.filter(i=>!folDone(i,"breaker")).length,y=box.querySelector(".foll"),top=y?y.scrollTop:0;
+  box.innerHTML=`<div class="bsh"><b>השלמות אחרי התקנה</b><span class="hint">${[n?n+" להתקנת מפסק":"",L.length-n?(L.length-n)+" לתיאום בודק פרטי":""].filter(Boolean).join(" · ")}</span><button class="btn sm" type="button" data-foltoggle aria-expanded="${folShow}">${folShow?"צמצום ▴":`הרחבה (${L.length}) ▾`}</button></div>${folShow?`<div class="foll">${L.map(i=>`<div class="foli"><button type="button" class="foln" data-inst="${esc(i.id)}"><b>${esc(i.name||"ללא שם")}</b><span>${i.date?fmtIso(i.date)+"."+i.date.slice(2,4):"ללא תאריך"}${i.installer?" · "+esc(i.installer):""}</span></button><div class="folx">${folRows(i)}</div></div>`).join("")}</div>`:""}`;
+  const z=box.querySelector(".foll");if(z)z.scrollTop=top;}
+function drawMiniFol(){const b=$("iFol");if(!b)return;const i=installs.find(x=>x.id===b.dataset.iid);b.hidden=!i||$("iStatus").value!=="done";b.innerHTML=i?folRows(i):"";}
+const folBusy=new Set();
+async function setFol(id,k,on){const i=installs.find(x=>x.id===id),key=id+k;if(!i||!W()||folBusy.has(key)||folDone(i,k)===on)return;folBusy.add(key);
+  const prev=i[k]||null,v=on?{at:now(),by:me&&me.id||null,byName:myNm}:null,draw=()=>{renderFollow();drawMiniFol();};i[k]=v;draw();
+  try{await HZ.batch([{op:"update",path:"installs/"+id,data:{[k]:v}},{op:"append",path:"installs/"+id,data:{log:[{at:now(),by:myNm||"",text:(k==="breaker"?"התקנת מפסק":"תיאום בודק פרטי")+": "+(on?"בוצע":"לא בוצע")}]}}]);}
+  catch(_){const c=installs.find(x=>x.id===id);if(c)c[k]=prev;draw();toast("הסימון לא נשמר, נסו שוב.");}finally{folBusy.delete(key);}}
 function showInstall(id,pre){
   const i=id?installs.find(x=>x.id===id):{status:"planned",...(pre||{})};if(!i)return;
   const w=W(),ro=w?"":"readonly";
@@ -381,6 +398,7 @@ function showInstall(id,pre){
     <label class="f">ביתי / מסחרי<select id="iSite" ${w?"":"disabled"}><option value="">${(()=>{const a=siteOf({...i,siteType:""}).v;return a?"אוטומטי לפי DC – "+a:"לא נקבע";})()}</option>${SITE.map(x=>`<option ${x===i.siteType?"selected":""}>${x}</option>`).join("")}</select></label>
     <label class="f">מתקין<input id="iInst" value="${esc(i.installer||"")}" list="iInstL" ${ro}></label>
     <label class="f">סטטוס<select id="iStatus" ${w?"":"disabled"}>${IST.map(([k,l])=>`<option value="${k}" ${k===(i.status||"planned")?"selected":""}>${l}</option>`).join("")}</select></label>
+    ${id?`<div class="full folm" id="iFol" data-iid="${esc(id)}" hidden></div>`:""}
     <label class="f">חודש (אם אין עדיין תאריך)<input id="iMonth" type="month" value="${esc(i.month||(i.date||"").slice(0,7)||ym(bMonth||new Date()))}" ${ro}></label>
     <label class="f full">הערות תפעול<textarea id="iOps" ${ro}>${esc(i.opsNotes||"")}</textarea></label>
     <label class="f full">סטטוס גבייה<input id="iPay" value="${esc(i.payStatus||"")}" ${ro}></label>
@@ -389,9 +407,9 @@ function showInstall(id,pre){
   <datalist id="iClients">${rows.map(r=>`<option value="${esc(r.name)}">`).join("")}</datalist><datalist id="iInstL">${inst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
   ${Array.isArray(i.log)&&i.log.length?`<section class="blk"><h3>לוג ההתקנה</h3>${i.log.map(x=>`<p style="margin:4px 0">${esc(x.text||"")} <span class="hint">· נרשם ${fmtD(x.at)}${x.by?" · "+esc(x.by):""}</span></p>`).join("")}</section>`:""}
   <p class="hint">תיק מקושר עם תאריך – תאריך הכניסה לביצוע בתיק מתעדכן גם הוא.</p>
-  <div class="actions">${w&&id?`<button class="btn sm danger" type="button" data-instdelask>מחיקה</button><span id="iDelZone"></span>`:"<span></span>"}${cl?`<button class="btn sm" type="button" data-open="${esc(cl.id)}" data-closemini>פתיחת התיק</button>`:""}${w?`<button class="btn primary" type="button" data-instsave="${esc(id||"")}">שמירה</button>`:""}</div><p class="hint" id="iMsg"></p>`,(ISC[i.status||"planned"]||ISC.planned).c);
+  <div class="actions">${w&&id?`<button class="btn sm danger" type="button" data-instdelask>מחיקה</button><span id="iDelZone"></span>`:"<span></span>"}${cl?`<button class="btn sm" type="button" data-open="${esc(cl.id)}" data-closemini>פתיחת התיק</button>`:""}${w?`<button class="btn primary" type="button" data-instsave="${esc(id||"")}">שמירה</button>`:""}</div><p class="hint" id="iMsg"></p>`,(ISC[i.status||"planned"]||ISC.planned).c);drawMiniFol();
 }
-document.addEventListener("change",e=>{if(e.target.id==="iStatus")$("miniSheet").style.setProperty("--c",(ISC[e.target.value]||ISC.planned).c);});
+document.addEventListener("change",e=>{if(e.target.id==="iStatus")$("miniSheet").style.setProperty("--c",(ISC[e.target.value]||ISC.planned).c);if(e.target.id==="iStatus")drawMiniFol();});
 async function saveInstall(id){
   const v=x=>($(x)||{}).value?.trim?.()??"";
   let clientId=v("iClient");const name=v("iName");
@@ -1227,6 +1245,8 @@ document.addEventListener("click",async e=>{
   if(bMenuK&&!t.closest("#bMenu")){bMenuK=null;if($("bMenu"))$("bMenu").hidden=true;}
   if(t.closest("[data-listall]")){listAll=true;renderList();return;}
   const ih=t.closest("[data-ihit]");if(ih){goInbox(ih.dataset.ihit);return;}
+  const fo=t.closest("[data-fol]");if(fo){setFol(fo.dataset.iid,fo.dataset.fol,!!fo.dataset.v);return;}
+  if(t.closest("[data-foltoggle]")){folShow=!folShow;try{localStorage.setItem("hz_folShow",folShow?"1":"0");}catch(_){}renderFollow();return;}
   const ib=t.closest("[data-inst]");if(ib){showInstall(ib.dataset.inst);return;}
   if(t.closest("[data-closedoc]")||t===$("docDlg")){closeDoc();return;}
   const zm=t.closest("[data-zoom]");if(zm){docZoom=Math.min(3,Math.max(.5,docZoom*(zm.dataset.zoom==="1"?1.25:.8)));paintPdf(++docRun).catch(()=>{});return;}
