@@ -284,6 +284,15 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 .btab tr td:last-child{border-radius:8px 0 0 8px}
 .btab tbody tr{cursor:pointer}
 .bwrap{overflow-x:auto}
+.bctl{margin:18px 0 8px}
+.bg{background:var(--surface);color:var(--fg);border-radius:12px;margin-bottom:8px;overflow:hidden;border-inline-start:6px solid var(--c)}
+.bgh{font:inherit;color:inherit;background:transparent;border:0;width:100%;display:flex;align-items:center;gap:10px;padding:9px 14px;min-height:44px;cursor:pointer;text-align:start}
+.bgh b{font-size:16px}.bgh .n{background:var(--c);color:#fff;border-radius:999px;padding:1px 10px;font-weight:800;font-size:13px}.bgh small{color:var(--muted);font-size:13px}.bgh i{margin-inline-start:auto;font-style:normal;color:var(--muted)}
+.bgr{font:inherit;font-size:14px;color:inherit;background:transparent;border:0;border-top:1px solid var(--line);width:100%;text-align:start;display:grid;grid-template-columns:minmax(0,1.6fr) 58px 92px 64px minmax(0,2.4fr) minmax(0,1fr);gap:12px;align-items:center;padding:8px 14px;min-height:38px}
+.bgr>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bgr .nt{color:var(--muted)}button.bgr{cursor:pointer}button.bgr:hover{background:var(--chip)}
+.bgr.hd{font-size:12px;color:var(--muted);padding-block:3px;min-height:0}.bgr.hit{outline:3px solid var(--sun);outline-offset:-3px;background:#fff7e6;color:#1a1200}
+.bgh:focus-visible,button.bgr:focus-visible{outline:3px solid var(--sun);outline-offset:-3px}
+@media (max-width:640px){.bctl{flex-wrap:wrap}.bctl .calnav{width:100%;margin-inline-start:0;flex-wrap:nowrap}.bctl .btn{white-space:nowrap}.bgr.hd,.bgr .kw,.bgr .who{display:none}.bgr{grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}.bgr>:nth-child(2){text-align:end}.bgr .pay{max-width:38vw}}
 @media (max-width:640px){.mcal{grid-template-columns:1fr}.mcal .wd{display:none}.mday{min-height:0}.mday.out,.mday.empty{display:none}}
 .neon{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:800;font-size:15px;color:#063312;background:#7dffa0;border:1.5px solid #34d565;border-radius:12px;padding:7px 14px;min-height:44px;cursor:pointer;white-space:nowrap;flex:0 0 auto;position:relative;box-shadow:0 0 3px 0 rgba(74,255,128,.35)}
 .neon::after{content:"";position:absolute;inset:-1.5px;border-radius:inherit;pointer-events:none;box-shadow:0 0 12px 3px rgba(74,255,128,.75);animation:neonp 2.8s ease-in-out infinite}
@@ -375,6 +384,6 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
 <script defer src="backend.js?v=db5f148302"></script>
-<script defer src="app.js?v=4b17e370f8"></script>
+<script defer src="app.js?v=4df4b92589"></script>
 </body>
 </html>
