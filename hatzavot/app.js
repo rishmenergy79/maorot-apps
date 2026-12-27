@@ -275,7 +275,7 @@ function renderInbox(){
 }
 
 /* ---------- office: installation board (לוח התקנות) ---------- */
-const IST=[["planned","מתוכנן","#64748b"],["ready","מוכנות כספית / הוזמן ציוד","#f08a00"],["inprogress","בתהליך התקנה","#8b3fd9"],["done","התקנה הסתיימה","#16a34a"],["nofunding","אין מימון","#d32f2f"]];
+const IST=[["planned","מתוכנן","#64748b"],["ready","מוכנות כספית / הוזמן ציוד","#f08a00"],["approved","מאושרת לביצוע","#1d6fe0"],["inprogress","בתהליך התקנה","#8b3fd9"],["done","התקנה הסתיימה","#16a34a"],["nofunding","אין מימון","#d32f2f"]];
 const ISC=Object.fromEntries(IST.map(x=>[x[0],{l:x[1],c:x[2]}]));
 let installs=[],bMonth=null;
 const ym=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
@@ -326,9 +326,9 @@ function bJump(id,ex){const i=ex?null:installs.find(x=>x.id===id),r=ex?rows.find
   if(!els.length){if(i)showInstall(id);else if(r)openFile(id);return;}
   els[els.length-1].scrollIntoView({behavior:"smooth",block:"center"});els.forEach(e=>{e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),3500);});}
 // רשימת ההתקנות של החודש: מקובצת לפי סטטוס, או הטבלה המלאה. הבחירה נשמרת במכשיר של כל משתמש
-const BG_ORD=["inprogress","ready","planned","nofunding","done"];
-let bView="groups",bOpen=true,bGrp={inprogress:1,ready:1};
-try{if(localStorage.getItem("hz_bView")==="table")bView="table";bOpen=localStorage.getItem("hz_bOpen")!=="0";const g=JSON.parse(localStorage.getItem("hz_bGrp")||"null");if(g&&typeof g==="object")bGrp=g;}catch(_){}
+const BG_ORD=["inprogress","approved","ready","planned","nofunding","done"];
+let bView="groups",bOpen=true,bGrp={inprogress:1,approved:1,ready:1};
+try{if(localStorage.getItem("hz_bView")==="table")bView="table";bOpen=localStorage.getItem("hz_bOpen")!=="0";const g=JSON.parse(localStorage.getItem("hz_bGrp")||"null");if(g&&typeof g==="object")bGrp={...bGrp,...g};}catch(_){}
 const bSave=()=>{try{localStorage.setItem("hz_bView",bView);localStorage.setItem("hz_bOpen",bOpen?"1":"0");localStorage.setItem("hz_bGrp",JSON.stringify(bGrp));}catch(_){}};
 const stKey=i=>ISC[i.status]?i.status:"planned",kwSum=l=>Math.round(l.reduce((s,i)=>s+(parseFloat(i.kw)||0),0)*10)/10;
 function bGroupsHtml(fl){
