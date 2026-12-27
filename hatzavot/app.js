@@ -197,15 +197,21 @@ function renderAlerts(){
 /* ---------- office: מוכן למסירה – בחירה מרובה והעברה מרוכזת לקבלן ---------- */
 const readySel=new Set(),inboxSel=new Set();
 const WHEN_ERR="לא סומן מועד התקנה (מידית / עתידית)";
+// צמצום הרשימה ותצוגת שורות / פאנלים – נשמר במכשיר של כל משתמש
+let readyOpen=true,readyView="rows";try{readyOpen=localStorage.getItem("hz_readyOpen")!=="0";if(localStorage.getItem("hz_readyView")==="cards")readyView="cards";}catch(_){}
 function renderReady(){
   {const a=document.activeElement;if(a&&a.id==="rCon")return;}
   const R=rows.filter(isReady).sort((a,b)=>(+b.order||0)-(+a.order||0)),w=W();
   [...readySel].forEach(id=>{if(!R.some(r=>r.id===id))readySel.delete(id);});
-  $("readySum").textContent=R.length?R.length+" תיקים":"";
+  $("readySum").textContent=R.length?R.length+" תיקים"+(!readyOpen&&readySel.size?" · "+readySel.size+" נבחרו":""):"";
+  $("readyCtl").hidden=!R.length;$("readyViews").hidden=!readyOpen;
+  document.querySelectorAll("[data-rview]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.rview===readyView));
+  {const tg=$("readyToggle");tg.textContent=readyOpen?"צמצום ▴":`הרחבה (${R.length}) ▾`;tg.setAttribute("aria-expanded",readyOpen);}
+  $("readyList").className="alerts "+(readyView==="cards"?"rcards":"rrows");$("readyList").hidden=!!R.length&&!readyOpen;
   const n=readySel.size,cs=[...new Set(String(settings.contractors||"").split(",").map(x=>x.trim()).filter(Boolean))];
-  $("readyBar").hidden=!R.length||!w;
+  $("readyBar").hidden=!R.length||!w||!readyOpen;
   $("readyBar").innerHTML=`<label class="ck"><input type="checkbox" data-rsall ${R.length&&n===R.length?"checked":""}> בחירת הכל</label><span class="hint">${n?n+" נבחרו":"לסמן תיקים להעברה"}</span><label class="f inl">קבלן<input id="rCon" list="rConL" placeholder="${esc(cs.join(", ")||"שם הקבלן")}" value="${esc(rConDraft)}"></label><datalist id="rConL">${cs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><button class="btn sm primary" type="button" data-rsend ${n?"":"disabled"}>העברה לקבלן${n?" ("+n+")":""}</button>`;
-  $("readyList").innerHTML=R.length?R.map(r=>`<div class="alert rdyrow ${readySel.has(r.id)?"sel":""}" style="--c:var(--ok)">${w?`<input type="checkbox" class="rck" data-rsel="${esc(r.id)}" ${readySel.has(r.id)?"checked":""} aria-label="בחירת ${esc(r.name)}">`:""}<div class="t"><b>${LAMP}${esc(r.name)}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}</b><span>${esc(r.address||"")}${r.soNumber?" · "+esc(r.soNumber):""}${r.contractor?" · קבלן: "+esc(r.contractor):""}${r.installWhen?"":` · <b style="color:var(--bad);display:inline">${WHEN_ERR}</b>`}</span></div><div class="amid">${whenBtns(r)}${oldStepsHtml(r,w,true)}</div><button class="btn sm" type="button" data-send="${esc(r.id)}" ${w?"":"disabled"}>העברה לקבלן</button><button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button></div>`).join(""):`<div class="empty">אין כרגע תיקים מוכנים למסירה.</div>`;
+  $("readyList").innerHTML=R.length?R.map(r=>`<div class="alert rdyrow ${readySel.has(r.id)?"sel":""}" style="--c:var(--ok)">${w?`<input type="checkbox" class="rck" data-rsel="${esc(r.id)}" ${readySel.has(r.id)?"checked":""} aria-label="בחירת ${esc(r.name)}">`:""}<div class="t"><b>${LAMP}${esc(r.name)}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}</b><span>${esc(r.address||"")}${r.soNumber?" · "+esc(r.soNumber):""}${r.contractor?" · קבלן: "+esc(r.contractor):""}${String(r.agentName||"").trim()?" · סוכן: "+esc(String(r.agentName).trim()):""}${r.installWhen?"":` · <b style="color:var(--bad);display:inline">${WHEN_ERR}</b>`}</span></div><div class="amid">${whenBtns(r)}${oldStepsHtml(r,w,true)}</div><button class="btn sm" type="button" data-send="${esc(r.id)}" ${w?"":"disabled"}>העברה לקבלן</button><button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button></div>`).join(""):`<div class="empty">אין כרגע תיקים מוכנים למסירה.</div>`;
 }
 let rConDraft="";document.addEventListener("input",e=>{if(e.target.id==="rCon")rConDraft=e.target.value;});
 let lastSend=null,lastPri=null;
@@ -1220,6 +1226,8 @@ document.addEventListener("click",async e=>{
   if(t.closest("[data-undosend]")&&isOffice()){await undoBulk("send");return;}
   if(t.closest("[data-undopri]")&&isOffice()){await undoBulk("pri");return;}
   const rse=t.closest("[data-rsel]");if(rse){rse.checked?readySel.add(rse.dataset.rsel):readySel.delete(rse.dataset.rsel);renderReady();return;}
+  if(t.closest("#readyToggle")){readyOpen=!readyOpen;try{localStorage.setItem("hz_readyOpen",readyOpen?"1":"0");}catch(_){}renderReady();return;}
+  const rvw=t.closest("[data-rview]");if(rvw){readyView=rvw.dataset.rview;try{localStorage.setItem("hz_readyView",readyView);}catch(_){}renderReady();return;}
   const rsa=t.closest("[data-rsall]");if(rsa){const R=rows.filter(isReady);if(rsa.checked)R.forEach(r=>readySel.add(r.id));else readySel.clear();renderReady();return;}
   const rsd=t.closest("[data-rsend]");if(rsd&&isOffice()){if(!readySel.size)return;rsd.disabled=true;await sendReady([...readySel],($("rCon")||{}).value?.trim()||"");return;}
   const ise=t.closest("[data-isel]");if(ise){ise.checked?inboxSel.add(ise.dataset.isel):inboxSel.delete(ise.dataset.isel);renderInbox();return;}
