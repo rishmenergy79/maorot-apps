@@ -383,6 +383,22 @@ async function setFol(id,k,on){const i=installs.find(x=>x.id===id),key=id+k;if(!
   const prev=i[k]||null,v=on?{at:now(),by:me&&me.id||null,byName:myNm}:null,draw=()=>{renderFollow();drawMiniFol();};i[k]=v;draw();
   try{await HZ.batch([{op:"update",path:"installs/"+id,data:{[k]:v}},{op:"append",path:"installs/"+id,data:{log:[{at:now(),by:myNm||"",text:(k==="breaker"?"התקנת מפסק":"תיאום בודק פרטי")+": "+(on?"בוצע":"לא בוצע")}]}}]);}
   catch(_){const c=installs.find(x=>x.id===id);if(c)c[k]=prev;draw();toast("הסימון לא נשמר, נסו שוב.");}finally{folBusy.delete(key);}}
+// פעמון ליד "הערות תפעול": שומר את ההערה ושולח לנדב מייל והתראה, רק עם מה שנוסף מאז הפעם הקודמת
+const bellState=i=>{const b=i&&i.opsBell;return b&&b.at?"נשלח לנדב "+fmtD(b.at)+(b.byName?" · "+b.byName:""):"";};
+const newLines=(t,base)=>{const had=new Set(String(base||"").split("\n").map(x=>x.trim()));return String(t||"").split("\n").map(x=>x.trim()).filter(x=>x&&!had.has(x)).join("\n");};
+async function opsBell(btn){const id=btn.dataset.opsbell,i=installs.find(x=>x.id===id),el=$("iOps");if(!i||!el||!W()||btn.disabled)return;
+  const say=(t,bad)=>{const m=$("opsMsg");if(m&&$("iOps")===el){m.textContent=t;m.classList.toggle("err",!!bad);}else if(bad)toast(t);},text=el.value.trim(),old=i.opsNotes||"";
+  if(!text){say("אין הערה לשליחה",true);el.focus();return;}
+  const b=i.opsBell,added=b&&b.at?newLines(text,b.text):(newLines(text,old)||text);
+  if(!added){say("אין תוספת מאז ההודעה האחרונה לנדב",true);return;}
+  btn.disabled=true;say("שולח…");let saved=false;
+  try{if(text!==old){await db.collection("installs").doc(id).update({opsNotes:text,opsNotesAt:now(),updatedAt:now(),updatedBy:me&&me.id||null});i.opsNotes=text;}saved=true;
+    const r=await HZ.users("ops_bell",{install:id,added});if(!r.mail&&!r.push)throw new Error("none");
+    const at=now();if(r.mail)i.opsBell={at,byName:myNm||"",text};
+    await HZ.batch([...(r.mail?[{op:"update",path:"installs/"+id,data:{opsBell:i.opsBell}}]:[]),{op:"append",path:"installs/"+id,data:{log:[{at,by:myNm||"",text:"נשלח לנדב "+(r.mail&&r.push?"במייל ובהתראה":r.mail?"במייל":"בהתראה בלבד, המייל לא נשלח")+": "+added.slice(0,300)}]}}]).catch(()=>{});
+    if(r.mail)say(bellState(i));else say("נשלחה התראה, אבל המייל לא נשלח. לחיצה נוספת תנסה שוב.",true);
+  }catch(_){say(saved?"ההערה נשמרה, אבל ההודעה לנדב לא נשלחה. נסו שוב.":"ההערה לא נשמרה ולא נשלחה. נסו שוב.",true);}
+  finally{btn.disabled=false;}}
 function showInstall(id,pre){
   const i=id?installs.find(x=>x.id===id):{status:"planned",...(pre||{})};if(!i)return;
   const w=W(),ro=w?"":"readonly";
@@ -400,7 +416,7 @@ function showInstall(id,pre){
     <label class="f">סטטוס<select id="iStatus" ${w?"":"disabled"}>${IST.map(([k,l])=>`<option value="${k}" ${k===(i.status||"planned")?"selected":""}>${l}</option>`).join("")}</select></label>
     ${id?`<div class="full folm" id="iFol" data-iid="${esc(id)}" hidden></div>`:""}
     <label class="f">חודש (אם אין עדיין תאריך)<input id="iMonth" type="month" value="${esc(i.month||(i.date||"").slice(0,7)||ym(bMonth||new Date()))}" ${ro}></label>
-    <label class="f full">הערות תפעול<textarea id="iOps" ${ro}>${esc(i.opsNotes||"")}</textarea></label>
+    <div class="f full"><div class="opsh"><label for="iOps">הערות תפעול</label>${w&&id?`<button type="button" class="opsb" data-opsbell="${esc(id)}" title="שומר את ההערה ושולח לנדב מייל והתראה עם התוספת">🔔 עדכון נדב</button>`:""}<span class="hint" id="opsMsg" role="status">${esc(bellState(i))}</span></div><textarea id="iOps" ${ro}>${esc(i.opsNotes||"")}</textarea></div>
     <label class="f full">סטטוס גבייה<input id="iPay" value="${esc(i.payStatus||"")}" ${ro}></label>
     <label class="f full">קישור לתיק<select id="iClient" ${w?"":"disabled"}><option value="">ללא תיק</option>${rows.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),"he")).map(r=>`<option value="${esc(r.id)}" ${r.id===i.clientId?"selected":""}>${esc(r.name)}${r.address?" · "+esc(r.address):""}</option>`).join("")}</select></label>
   </div>
@@ -1203,6 +1219,7 @@ function showSettings(){conTplDraft=null;
     <label class="f">שם מקבל העדכון אחרי אישור הצבה<input id="sAmit" value="${esc(settings.amitName||"עמית")}"></label>
     <label class="f">המייל של עמית<input id="sAmitMail" dir="ltr" value="${esc(settings.amitEmail||"")}"></label>
     <label class="f">המייל של אנה (להתראות)<input id="sAnnaMail" dir="ltr" value="${esc(settings.annaEmail||"")}"></label>
+    <label class="f">המייל של נדב (פעמון הערות תפעול)<input id="sNadavMail" dir="ltr" value="${esc(settings.nadavEmail||"")}" placeholder="rishmenergy79@gmail.com"></label>
     <label class="f">קבלנים (מופרדים בפסיק)<input id="sContr" value="${esc(settings.contractors||"")}"></label>
     <label class="f full">מודדים לשליחה בוואטסאפ (שם:טלפון, מופרדים בפסיק)<input id="sMeas" value="${esc(settings.measurers||"")}" placeholder="חגי:050-0000000, מנהל אחזקה:052-0000000"></label>
     <div class="full conbox"><b>דוח קונסטרוקטור לנטלי</b><p class="hint" style="margin:2px 0 8px">בהזמנות ש${esc(conBy())} מטפל בהן יש בפאנל השטח כפתור "צירוף אישור קונסטרוקטור להזמנה זו בלבד". הלחיצה מפיקה PDF עם פרטי ההזמנה והלקוח וחתימה דיגיטלית, ומצרפת אותו לתיק ולנספחי פריוריטי. במצב אוטומטי האישור נשלח גם לנטלי במייל.</p>
@@ -1245,6 +1262,7 @@ document.addEventListener("click",async e=>{
   if(bMenuK&&!t.closest("#bMenu")){bMenuK=null;if($("bMenu"))$("bMenu").hidden=true;}
   if(t.closest("[data-listall]")){listAll=true;renderList();return;}
   const ih=t.closest("[data-ihit]");if(ih){goInbox(ih.dataset.ihit);return;}
+  const ob=t.closest("[data-opsbell]");if(ob){opsBell(ob);return;}
   const fo=t.closest("[data-fol]");if(fo){setFol(fo.dataset.iid,fo.dataset.fol,!!fo.dataset.v);return;}
   if(t.closest("[data-foltoggle]")){folShow=!folShow;try{localStorage.setItem("hz_folShow",folShow?"1":"0");}catch(_){}renderFollow();return;}
   const ib=t.closest("[data-inst]");if(ib){showInstall(ib.dataset.inst);return;}
@@ -1361,7 +1379,7 @@ document.addEventListener("click",async e=>{
   if(t.closest("[data-readall]")){for(const n of notifs.filter(n=>n.to==="anna"&&!n.read)){try{await db.collection("notifications").doc(n.id).update({read:true});}catch(_){}}closeMini();return;}
   if(t.id==="setBtn"){showSettings();return;}
   if(role==="manager"){const uz=t.closest("[data-uact]");if(uz){await userAct(uz);return;}}
-  if(t.id==="sSave"){try{await db.collection("settings").doc("main").set({...settings,amitName:$("sAmit").value.trim(),amitEmail:$("sAmitMail").value.trim(),annaEmail:$("sAnnaMail").value.trim(),contractors:$("sContr").value.trim(),measurers:$("sMeas").value.trim(),nataliEmail:$("sNatali").value.trim(),constructorFor:$("sConFor").value.trim()||"חגי",
+  if(t.id==="sSave"){try{await db.collection("settings").doc("main").set({...settings,amitName:$("sAmit").value.trim(),amitEmail:$("sAmitMail").value.trim(),annaEmail:$("sAnnaMail").value.trim(),nadavEmail:$("sNadavMail").value.trim(),contractors:$("sContr").value.trim(),measurers:$("sMeas").value.trim(),nataliEmail:$("sNatali").value.trim(),constructorFor:$("sConFor").value.trim()||"חגי",
       ...(conTplDraft?{constructorTemplate:conTplDraft}:{}),...(role==="manager"?(()=>{const on=!!(CON_ENABLED&&$("sConAuto").checked&&conTplOk());return{constructorAuto:on,constructorAutoAt:on?(settings.constructorAuto?settings.constructorAutoAt||now():now()):null};})():{}),updatedAt:now()});closeMini();}catch(_){}return;}
 });
 document.addEventListener("change",async e=>{
