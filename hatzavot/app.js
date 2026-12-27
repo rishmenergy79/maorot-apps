@@ -345,7 +345,7 @@ function renderBoard(){
   $("bAdd").hidden=!W();
   const execRows=rows.filter(r=>r.execDate&&!installs.some(i=>i.clientId===r.id&&i.date===r.execDate));
   $("bLegend").innerHTML=IST.map(([k,l,c])=>`<button type="button" class="lg" data-bstat="${k}" style="--c:${c}" aria-pressed="${bStat===k}"><span>${l}</span><b>${installs.filter(i=>(i.status||"planned")===k).length}</b></button>`).join("")+`<button type="button" class="lg exec" data-bstat="exec" style="--c:#0e7490" aria-pressed="${bStat==="exec"}"><span>כניסה לביצוע מתיק</span><b>${execRows.length}</b></button>`;
-  renderBStat(execRows);renderFollow();
+  renderBStat(execRows);renderFollow();renderBells();
   const first=new Date(bMonth),start=new Date(first);start.setDate(1-first.getDay());
   const last=new Date(bMonth.getFullYear(),bMonth.getMonth()+1,0),end=new Date(last);end.setDate(last.getDate()+(6-last.getDay()));
   const cells=[];for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1))cells.push(new Date(d));
@@ -383,22 +383,32 @@ async function setFol(id,k,on){const i=installs.find(x=>x.id===id),key=id+k;if(!
   const prev=i[k]||null,v=on?{at:now(),by:me&&me.id||null,byName:myNm}:null,draw=()=>{renderFollow();drawMiniFol();};i[k]=v;draw();
   try{await HZ.batch([{op:"update",path:"installs/"+id,data:{[k]:v}},{op:"append",path:"installs/"+id,data:{log:[{at:now(),by:myNm||"",text:(k==="breaker"?"התקנת מפסק":"תיאום בודק פרטי")+": "+(on?"בוצע":"לא בוצע")}]}}]);}
   catch(_){const c=installs.find(x=>x.id===id);if(c)c[k]=prev;draw();toast("הסימון לא נשמר, נסו שוב.");}finally{folBusy.delete(key);}}
-// פעמון ליד "הערות תפעול": שומר את ההערה ושולח לנדב מייל והתראה, רק עם מה שנוסף מאז הפעם הקודמת
-const bellState=i=>{const b=i&&i.opsBell;return b&&b.at?"נשלח לנדב "+fmtD(b.at)+(b.byName?" · "+b.byName:""):"";};
+// פעמון ליד "הערות תפעול": שומר את ההערה ושולח לנדב התראה עם מה שנוסף. כל עוד לא סומן "טופל" השרת מזכיר כל 24 שעות
+const bellOpen=i=>!!(i&&i.opsBell&&i.opsBell.at&&!i.opsBell.doneAt);
 const newLines=(t,base)=>{const had=new Set(String(base||"").split("\n").map(x=>x.trim()));return String(t||"").split("\n").map(x=>x.trim()).filter(x=>x&&!had.has(x)).join("\n");};
+const bellRow=i=>{const b=i.opsBell||{};if(!b.at)return"";const o=bellOpen(i);
+  return `<div class="folr ${o?"":"ok"}"><b>${o?"🔔 ממתין לטיפול נדב":"טופל"}</b><small>${o?`נשלח ${fmtD(b.at)}${b.byName?" · "+esc(b.byName):""}`:`${fmtD(b.doneAt)}${b.doneBy?" · "+esc(b.doneBy):""}`}</small>${o&&W()?`<span class="yn2"><button type="button" class="okb" data-belldone="${esc(i.id)}">סימון טופל</button></span>`:""}</div>`;};
+let bellShow=true;try{bellShow=localStorage.getItem("hz_bellShow")!=="0";}catch(_){}
+function renderBells(){drawMiniBell();const box=$("bBells");if(!box)return;const L=installs.filter(bellOpen).sort((a,b)=>a.opsBell.at-b.opsBell.at);box.hidden=!L.length;if(!L.length){box.innerHTML="";return;}
+  box.innerHTML=`<div class="bsh"><b>🔔 ממתינים לטיפול נדב</b><span class="hint">${L.length===1?"הערה אחת":L.length+" הערות"} · תזכורת כל 24 שעות עד סימון טופל</span><button class="btn sm" type="button" data-belltoggle aria-expanded="${bellShow}">${bellShow?"צמצום ▴":`הרחבה (${L.length}) ▾`}</button></div>${bellShow?`<div class="foll">${L.map(i=>`<div class="foli"><button type="button" class="foln" data-inst="${esc(i.id)}"><b>${esc(i.name||"ללא שם")}</b><span>${fmtD(i.opsBell.at)}${i.opsBell.byName?" · "+esc(i.opsBell.byName):""}</span></button><div class="folr"><span class="bnote">${esc(i.opsBell.added||"")}</span>${W()?`<span class="yn2"><button type="button" class="okb" data-belldone="${esc(i.id)}">סימון טופל</button></span>`:""}</div></div>`).join("")}</div>`:""}`;}
+function drawMiniBell(){const b=$("iBell");if(!b)return;const i=installs.find(x=>x.id===b.dataset.iid);b.innerHTML=i?bellRow(i):"";b.hidden=!b.innerHTML;}
+const setBell=(id,v)=>{const c=installs.find(x=>x.id===id);if(c)c.opsBell=v;renderBells();}; // הרשימה מתחלפת בזמן השמירה, לכן מאתרים שוב
+const bellWrite=(id,v,text)=>HZ.batch([{op:"update",path:"installs/"+id,data:{opsBell:v}},{op:"append",path:"installs/"+id,data:{log:[{at:now(),by:myNm||"",text}]}}]);
 async function opsBell(btn){const id=btn.dataset.opsbell,i=installs.find(x=>x.id===id),el=$("iOps");if(!i||!el||!W()||btn.disabled)return;
-  const say=(t,bad)=>{const m=$("opsMsg");if(m&&$("iOps")===el){m.textContent=t;m.classList.toggle("err",!!bad);}else if(bad)toast(t);},text=el.value.trim(),old=i.opsNotes||"";
+  const say=(t,bad)=>{const m=$("opsMsg");if(m&&$("iOps")===el){m.textContent=t;m.classList.toggle("err",!!bad);}else if(bad)toast(t);},text=el.value.trim(),old=i.opsNotes||"",b=i.opsBell||{},open=bellOpen(i);
   if(!text){say("אין הערה לשליחה",true);el.focus();return;}
-  const b=i.opsBell,added=b&&b.at?newLines(text,b.text):(newLines(text,old)||text);
-  if(!added){say("אין תוספת מאז ההודעה האחרונה לנדב",true);return;}
+  const add=b.at?newLines(text,b.text):newLines(text,old);
+  if(open&&!add){say("אין תוספת. ההערה כבר ממתינה לנדב.",true);return;}
   btn.disabled=true;say("שולח…");let saved=false;
   try{if(text!==old){await db.collection("installs").doc(id).update({opsNotes:text,opsNotesAt:now(),updatedAt:now(),updatedBy:me&&me.id||null});i.opsNotes=text;}saved=true;
-    const r=await HZ.users("ops_bell",{install:id,added});if(!r.mail&&!r.push)throw new Error("none");
-    const at=now();if(r.mail)i.opsBell={at,byName:myNm||"",text};
-    await HZ.batch([...(r.mail?[{op:"update",path:"installs/"+id,data:{opsBell:i.opsBell}}]:[]),{op:"append",path:"installs/"+id,data:{log:[{at,by:myNm||"",text:"נשלח לנדב "+(r.mail&&r.push?"במייל ובהתראה":r.mail?"במייל":"בהתראה בלבד, המייל לא נשלח")+": "+added.slice(0,300)}]}}]).catch(()=>{});
-    if(r.mail)say(bellState(i));else say("נשלחה התראה, אבל המייל לא נשלח. לחיצה נוספת תנסה שוב.",true);
-  }catch(_){say(saved?"ההערה נשמרה, אבל ההודעה לנדב לא נשלחה. נסו שוב.":"ההערה לא נשמרה ולא נשלחה. נסו שוב.",true);}
+    const v={at:now(),byName:myNm||"",text,added:[open?b.added:"",add].filter(Boolean).join("\n")||text};
+    await bellWrite(id,v,"פעמון לנדב: "+(add||text).slice(0,300));setBell(id,v);
+    const ok=await HZ.bellReady().catch(()=>null);say(ok?"נשלחה התראה לנדב":ok===false?"נרשם, אבל לנדב אין מכשיר עם התראות פעילות":"נרשם, אבל לא ניתן לוודא שההתראה יצאה",!ok);
+  }catch(_){say(saved?"ההערה נשמרה, אבל ההתראה לא נשלחה. נסו שוב.":"ההערה לא נשמרה ולא נשלחה. נסו שוב.",true);}
   finally{btn.disabled=false;}}
+async function bellDone(btn){const id=btn.dataset.belldone,i=installs.find(x=>x.id===id);if(!bellOpen(i)||!W()||btn.disabled)return;btn.disabled=true;
+  const v={...i.opsBell,doneAt:now(),doneBy:myNm||""};
+  try{await bellWrite(id,v,"הערת תפעול סומנה כטופלה");setBell(id,v);const m=$("opsMsg");if(m)m.textContent="";}catch(_){btn.disabled=false;toast("הסימון לא נשמר, נסו שוב.");}}
 function showInstall(id,pre){
   const i=id?installs.find(x=>x.id===id):{status:"planned",...(pre||{})};if(!i)return;
   const w=W(),ro=w?"":"readonly";
@@ -416,14 +426,14 @@ function showInstall(id,pre){
     <label class="f">סטטוס<select id="iStatus" ${w?"":"disabled"}>${IST.map(([k,l])=>`<option value="${k}" ${k===(i.status||"planned")?"selected":""}>${l}</option>`).join("")}</select></label>
     ${id?`<div class="full folm" id="iFol" data-iid="${esc(id)}" hidden></div>`:""}
     <label class="f">חודש (אם אין עדיין תאריך)<input id="iMonth" type="month" value="${esc(i.month||(i.date||"").slice(0,7)||ym(bMonth||new Date()))}" ${ro}></label>
-    <div class="f full"><div class="opsh"><label for="iOps">הערות תפעול</label>${w&&id?`<button type="button" class="opsb" data-opsbell="${esc(id)}" title="שומר את ההערה ושולח לנדב מייל והתראה עם התוספת">🔔 עדכון נדב</button>`:""}<span class="hint" id="opsMsg" role="status">${esc(bellState(i))}</span></div><textarea id="iOps" ${ro}>${esc(i.opsNotes||"")}</textarea></div>
+    <div class="f full"><div class="opsh"><label for="iOps">הערות תפעול</label>${w&&id?`<button type="button" class="opsb" data-opsbell="${esc(id)}" title="שומר את ההערה ושולח לנדב התראה עם התוספת. תזכורת כל 24 שעות עד סימון טופל">🔔 עדכון נדב</button>`:""}<span class="hint" id="opsMsg" role="status"></span></div><textarea id="iOps" ${ro}>${esc(i.opsNotes||"")}</textarea>${id?`<div id="iBell" data-iid="${esc(id)}" style="margin-top:6px" hidden></div>`:""}</div>
     <label class="f full">סטטוס גבייה<input id="iPay" value="${esc(i.payStatus||"")}" ${ro}></label>
     <label class="f full">קישור לתיק<select id="iClient" ${w?"":"disabled"}><option value="">ללא תיק</option>${rows.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),"he")).map(r=>`<option value="${esc(r.id)}" ${r.id===i.clientId?"selected":""}>${esc(r.name)}${r.address?" · "+esc(r.address):""}</option>`).join("")}</select></label>
   </div>
   <datalist id="iClients">${rows.map(r=>`<option value="${esc(r.name)}">`).join("")}</datalist><datalist id="iInstL">${inst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
   ${Array.isArray(i.log)&&i.log.length?`<section class="blk"><h3>לוג ההתקנה</h3>${i.log.map(x=>`<p style="margin:4px 0">${esc(x.text||"")} <span class="hint">· נרשם ${fmtD(x.at)}${x.by?" · "+esc(x.by):""}</span></p>`).join("")}</section>`:""}
   <p class="hint">תיק מקושר עם תאריך – תאריך הכניסה לביצוע בתיק מתעדכן גם הוא.</p>
-  <div class="actions">${w&&id?`<button class="btn sm danger" type="button" data-instdelask>מחיקה</button><span id="iDelZone"></span>`:"<span></span>"}${cl?`<button class="btn sm" type="button" data-open="${esc(cl.id)}" data-closemini>פתיחת התיק</button>`:""}${w?`<button class="btn primary" type="button" data-instsave="${esc(id||"")}">שמירה</button>`:""}</div><p class="hint" id="iMsg"></p>`,(ISC[i.status||"planned"]||ISC.planned).c);drawMiniFol();
+  <div class="actions">${w&&id?`<button class="btn sm danger" type="button" data-instdelask>מחיקה</button><span id="iDelZone"></span>`:"<span></span>"}${cl?`<button class="btn sm" type="button" data-open="${esc(cl.id)}" data-closemini>פתיחת התיק</button>`:""}${w?`<button class="btn primary" type="button" data-instsave="${esc(id||"")}">שמירה</button>`:""}</div><p class="hint" id="iMsg"></p>`,(ISC[i.status||"planned"]||ISC.planned).c);drawMiniFol();drawMiniBell();
 }
 document.addEventListener("change",e=>{if(e.target.id==="iStatus")$("miniSheet").style.setProperty("--c",(ISC[e.target.value]||ISC.planned).c);if(e.target.id==="iStatus")drawMiniFol();});
 async function saveInstall(id){
@@ -1219,7 +1229,6 @@ function showSettings(){conTplDraft=null;
     <label class="f">שם מקבל העדכון אחרי אישור הצבה<input id="sAmit" value="${esc(settings.amitName||"עמית")}"></label>
     <label class="f">המייל של עמית<input id="sAmitMail" dir="ltr" value="${esc(settings.amitEmail||"")}"></label>
     <label class="f">המייל של אנה (להתראות)<input id="sAnnaMail" dir="ltr" value="${esc(settings.annaEmail||"")}"></label>
-    <label class="f">המייל של נדב (פעמון הערות תפעול)<input id="sNadavMail" dir="ltr" value="${esc(settings.nadavEmail||"")}" placeholder="rishmenergy79@gmail.com"></label>
     <label class="f">קבלנים (מופרדים בפסיק)<input id="sContr" value="${esc(settings.contractors||"")}"></label>
     <label class="f full">מודדים לשליחה בוואטסאפ (שם:טלפון, מופרדים בפסיק)<input id="sMeas" value="${esc(settings.measurers||"")}" placeholder="חגי:050-0000000, מנהל אחזקה:052-0000000"></label>
     <div class="full conbox"><b>דוח קונסטרוקטור לנטלי</b><p class="hint" style="margin:2px 0 8px">בהזמנות ש${esc(conBy())} מטפל בהן יש בפאנל השטח כפתור "צירוף אישור קונסטרוקטור להזמנה זו בלבד". הלחיצה מפיקה PDF עם פרטי ההזמנה והלקוח וחתימה דיגיטלית, ומצרפת אותו לתיק ולנספחי פריוריטי. במצב אוטומטי האישור נשלח גם לנטלי במייל.</p>
@@ -1262,6 +1271,8 @@ document.addEventListener("click",async e=>{
   if(bMenuK&&!t.closest("#bMenu")){bMenuK=null;if($("bMenu"))$("bMenu").hidden=true;}
   if(t.closest("[data-listall]")){listAll=true;renderList();return;}
   const ih=t.closest("[data-ihit]");if(ih){goInbox(ih.dataset.ihit);return;}
+  const bdn=t.closest("[data-belldone]");if(bdn){bellDone(bdn);return;}
+  if(t.closest("[data-belltoggle]")){bellShow=!bellShow;try{localStorage.setItem("hz_bellShow",bellShow?"1":"0");}catch(_){}renderBells();return;}
   const ob=t.closest("[data-opsbell]");if(ob){opsBell(ob);return;}
   const fo=t.closest("[data-fol]");if(fo){setFol(fo.dataset.iid,fo.dataset.fol,!!fo.dataset.v);return;}
   if(t.closest("[data-foltoggle]")){folShow=!folShow;try{localStorage.setItem("hz_folShow",folShow?"1":"0");}catch(_){}renderFollow();return;}
@@ -1379,7 +1390,7 @@ document.addEventListener("click",async e=>{
   if(t.closest("[data-readall]")){for(const n of notifs.filter(n=>n.to==="anna"&&!n.read)){try{await db.collection("notifications").doc(n.id).update({read:true});}catch(_){}}closeMini();return;}
   if(t.id==="setBtn"){showSettings();return;}
   if(role==="manager"){const uz=t.closest("[data-uact]");if(uz){await userAct(uz);return;}}
-  if(t.id==="sSave"){try{await db.collection("settings").doc("main").set({...settings,amitName:$("sAmit").value.trim(),amitEmail:$("sAmitMail").value.trim(),annaEmail:$("sAnnaMail").value.trim(),nadavEmail:$("sNadavMail").value.trim(),contractors:$("sContr").value.trim(),measurers:$("sMeas").value.trim(),nataliEmail:$("sNatali").value.trim(),constructorFor:$("sConFor").value.trim()||"חגי",
+  if(t.id==="sSave"){try{await db.collection("settings").doc("main").set({...settings,amitName:$("sAmit").value.trim(),amitEmail:$("sAmitMail").value.trim(),annaEmail:$("sAnnaMail").value.trim(),contractors:$("sContr").value.trim(),measurers:$("sMeas").value.trim(),nataliEmail:$("sNatali").value.trim(),constructorFor:$("sConFor").value.trim()||"חגי",
       ...(conTplDraft?{constructorTemplate:conTplDraft}:{}),...(role==="manager"?(()=>{const on=!!(CON_ENABLED&&$("sConAuto").checked&&conTplOk());return{constructorAuto:on,constructorAutoAt:on?(settings.constructorAuto?settings.constructorAutoAt||now():now()):null};})():{}),updatedAt:now()});closeMini();}catch(_){}return;}
 });
 document.addEventListener("change",async e=>{
@@ -1476,7 +1487,9 @@ function freshen(){let last=0;try{last=+sessionStorage.getItem("hz_fresh")||0;}c
   if(Date.now()-last<600000||openId||wantOpen||[...document.querySelectorAll("input:not([type=file]),textarea")].some(x=>x.value&&x.type!=="checkbox"&&x.type!=="radio")||document.querySelector("#miniDlg:not([hidden])"))return;
   try{sessionStorage.setItem("hz_fresh",Date.now());}catch(_){return;}location.reload();}
 let wantOpen=new URLSearchParams(location.search).get("c");if(wantOpen)history.replaceState(null,"",location.pathname);
-function openWhenLoaded(id){wantOpen=id;if(role)HZ.pull().catch(()=>{}).then(()=>{if(wantOpen&&rows.some(r=>r.id===wantOpen)){closeMini();openFile(wantOpen);}wantOpen=null;});}
+// "i:<id>" בהתראה = התקנה בלוח, ולא תיק
+function openInst(){if(!wantOpen||!wantOpen.startsWith("i:"))return false;const id=wantOpen.slice(2);if(isOffice()&&installs.some(x=>x.id===id)){wantOpen=null;closeFile();showInstall(id);}return true;}
+function openWhenLoaded(id){wantOpen=id;if(role)HZ.pull().catch(()=>{}).then(()=>{if(openInst())return;if(wantOpen&&rows.some(r=>r.id===wantOpen)){closeMini();openFile(wantOpen);}wantOpen=null;});}
 function end(){subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
 function gate(st,msg){
   document.body.classList.add("locked");
@@ -1505,7 +1518,7 @@ function begin(){
     on(db.doc("settings/main"),s=>{settings=s.exists?{...s.data()}:{};});
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon("inbox");autoMatch();});
     on(db.collection("notifications"),s=>{notifs=all(s);renderSoon("notifs");});
-    on(db.collection("installs"),s=>{installs=all(s);renderSoon("installs");});
+    on(db.collection("installs"),s=>{installs=all(s);renderSoon("installs");openInst();});
   }
   HZ.start(async pw=>{end();await HZ.signOut();role=null;gate(pw?"login":"blocked",pw?"הוגדרה לכם סיסמה חדשה. להיכנס איתה.":"");}).catch(()=>{$("loadNote").textContent="הנתונים לא נטענו. בדקו את החיבור לאינטרנט – המערכת תנסה שוב לבד.";});
 }

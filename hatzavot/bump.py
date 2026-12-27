@@ -13,7 +13,7 @@ def sub(pat, rep, text, name):
     return text
 h = lambda s: hashlib.sha256(s.encode()).hexdigest()[:10]
 
-app, html, sw = rd("app.js"), rd("index.html"), rd("sw.js")
+app, back, html, sw = rd("app.js"), rd("backend.js"), rd("index.html"), rd("sw.js")
 VER = r'(id="ver">גרסה )(\d+)\.(\d+)( · )[\d.]+'
 m = re.search(VER, html) or sys.exit("index.html: מספר הגרסה לא נמצא")
 ver = sys.argv[1] if len(sys.argv) > 1 else f"{m[2]}.{int(m[3]) + 1}"
@@ -22,6 +22,8 @@ day = datetime.datetime.now(ZoneInfo("Asia/Jerusalem")).strftime("%d.%m.%Y")
 html = sub(VER, lambda x: f"{x[1]}{ver}{x[4]}{day}", html, "index.html")
 html = sub(r"app\.js\?v=[0-9a-f]{10}", "app.js?v=" + h(app), html, "index.html")
 sw = sub(r"app\.js\?v=[0-9a-f]{10}", "app.js?v=" + h(app), sw, "sw.js")
+html = sub(r"backend\.js\?v=[0-9a-f]{10}", "backend.js?v=" + h(back), html, "index.html")
+sw = sub(r"backend\.js\?v=[0-9a-f]{10}", "backend.js?v=" + h(back), sw, "sw.js")
 sw = sub(r'"hatzavot-[0-9a-f]{10}"', f'"hatzavot-{h(app + html)}"', sw, "sw.js")
 (D / "index.html").write_bytes(html.encode()); (D / "sw.js").write_bytes(sw.encode())
 print(f"גרסה {ver} · {day}")

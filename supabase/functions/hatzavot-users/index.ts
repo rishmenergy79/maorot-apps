@@ -2,9 +2,6 @@
 //
 // Managing users is for a manager only (public.hz_users.role = 'manager', active).
 // Any active user may use the push actions:
-// The office may also ring Nadav about an installation's operations note:
-//   ops_bell { install, added } -> { mail, push }   mail goes only to settings/main.nadavEmail
-//   Sender: the company Gmail (secret GMAIL_APP_PASSWORD), otherwise Resend (RESEND_API_KEY).
 //   push_key -> { key }   push_flush (sends what is waiting)   push_test (to himself)
 // It uses the
 // service role key, which Supabase puts in every Edge Function's environment.
@@ -54,7 +51,7 @@ Deno.serve(async (req) => {
   const { data: who, error: whoErr } = await auth.auth.getUser(token);
   if (whoErr || !who?.user) return bad("not_signed_in", 401);
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: me } = await db.from("hz_users").select("role, active, display_name").eq("user_id", who.user.id).maybeSingle();
+  const { data: me } = await db.from("hz_users").select("role, active").eq("user_id", who.user.id).maybeSingle();
   if (!me || !me.active) return bad("not_allowed", 403);
 
   let b: Record<string, unknown>;
@@ -69,10 +66,6 @@ Deno.serve(async (req) => {
     const { data } = await db.from("hz_push_subs").select("*").eq("user_id", who.user.id);
     const msgs = (data ?? []).map((x: Msg) => ({ ...x, title: "הצבות וכניסה לפרויקט", body: "ההתראות במכשיר הזה פועלות", client_id: null }));
     return out(req, 200, { ok: true, sent: await sendAll(db, msgs) });
-  }
-  if (b.action === "ops_bell") {
-    if (me.role !== "manager" && me.role !== "office") return bad("not_allowed", 403);
-    return await opsBell(db, req, String(me.display_name ?? ""), String(b.install ?? ""), String(b.added ?? "").trim().slice(0, 2000));
   }
   if (me.role !== "manager") return bad("not_allowed", 403);
   const s = (k: string, max: number) => String(b[k] ?? "").trim().slice(0, max);
@@ -150,61 +143,6 @@ async function findUser(db: ReturnType<typeof createClient>, email: string): Pro
     if (data.users.length < 200) return "";
   }
   return "";
-}
-
-// ---------------------------------------------------------------- bell: operations note to Nadav
-const BELL_TO = Deno.env.get("HATZAVOT_BELL_TO") ?? "rishmenergy79@gmail.com";
-const GMAIL_USER = Deno.env.get("OFFGRID_GMAIL_USER") ?? "rishmenergy79@gmail.com";
-const APP = "https://rishmenergy79.github.io/maorot-apps/hatzavot/";
-const ST: Record<string, string> = { planned: "מתוכנן", ready: "מוכנות כספית / הוזמן ציוד", approved: "מאושרת לביצוע",
-  inprogress: "בתהליך התקנה", done: "התקנה הסתיימה", nofunding: "אין מימון" };
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const line = (s: unknown) => String(s ?? "").replace(/[\r\n]+/g, " ").trim();
-
-async function sendMail(to: string, subject: string, html: string): Promise<boolean> {
-  const name = "אפליקציית הצבות – מאורות", pass = (Deno.env.get("GMAIL_APP_PASSWORD") ?? "").replace(/\s+/g, "");
-  try {
-    if (pass) {
-      const { default: nodemailer } = await import("npm:nodemailer@6.9.16");
-      await nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: GMAIL_USER, pass },
-        connectionTimeout: 15000, socketTimeout: 30000 }).sendMail({ from: { name, address: GMAIL_USER }, to, subject, html });
-      return true;
-    }
-    const key = Deno.env.get("RESEND_API_KEY");
-    if (!key) { console.error("ops_bell: no mail sender"); return false; }
-    const res = await fetch("https://api.resend.com/emails", { method: "POST", signal: AbortSignal.timeout(30000),
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: `${name} <${Deno.env.get("OFFGRID_FROM_EMAIL") ?? "onboarding@resend.dev"}>`, to: [to], subject, html }) });
-    if (!res.ok) console.error("ops_bell mail", res.status, (await res.text()).slice(0, 300));
-    return res.ok;
-  } catch (e) { console.error("ops_bell mail", String(e).slice(0, 300)); return false; }
-}
-
-async function opsBell(db: ReturnType<typeof createClient>, req: Request, by: string, id: string, added: string): Promise<Response> {
-  const bad = (error: string, status = 400) => out(req, status, { ok: false, error });
-  if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || !added) return bad("bad_request");
-  const { data: d } = await db.from("hz_docs").select("data, deleted").eq("path", "installs/" + id).maybeSingle();
-  if (!d || d.deleted) return bad("not_found", 404);
-  const { data: s } = await db.from("hz_docs").select("data").eq("path", "settings/main").maybeSingle();
-  const i = d.data ?? {}, cfg = String(s?.data?.nadavEmail ?? "").trim();
-  const to = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(cfg) ? cfg : BELL_TO;
-  const date = /^\d{4}-\d\d-\d\d$/.test(i.date ?? "") ? i.date.split("-").reverse().join(".") : "לא נקבע";
-  const link = APP + (i.clientId ? "?c=" + encodeURIComponent(i.clientId) : "");
-  const row = (k: string, v: unknown) => `<tr><td style="padding:3px 0 3px 14px;color:#64748b">${k}</td><td style="padding:3px 0"><b>${esc(v || "—")}</b></td></tr>`;
-  const html = `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px;color:#14213d;text-align:right">
-<h2 style="margin:0 0 10px;font-size:19px">הערת תפעול – ${esc(i.name)}</h2>
-<div style="background:#fff7e6;border-right:5px solid #f7941d;padding:10px 14px;white-space:pre-wrap;font-size:16px">${esc(added)}</div>
-<table style="margin:12px 0;border-collapse:collapse">${row("שלח", by)}${row("סטטוס", ST[i.status] ?? ST.planned)}${row("תאריך התקנה", date)}${row("מתקין", i.installer)}</table>
-<p style="margin:0 0 4px;color:#64748b">ההערה המלאה:</p><div style="white-space:pre-wrap">${esc(i.opsNotes)}</div>
-<p style="margin-top:16px"><a href="${esc(link)}">פתיחת האפליקציה</a></p></div>`;
-  const push = async () => {
-    const { data: u } = await db.from("hz_users").select("user_id").eq("active", true).eq("role", "manager").like("display_name", "נדב%");
-    if (!u?.length) return 0;
-    const { data: subs } = await db.from("hz_push_subs").select("*").in("user_id", u.map((x) => x.user_id));
-    return await sendAll(db, (subs ?? []).map((x: Msg) => ({ ...x, title: "הערת תפעול – " + line(i.name).slice(0, 80), body: line(added).slice(0, 180), client_id: i.clientId ?? null })));
-  };
-  const [mail, pushed] = await Promise.all([sendMail(to, "הערת תפעול – " + line(i.name).slice(0, 120), html), push().catch(() => 0)]);
-  return out(req, 200, { ok: true, mail, push: pushed });
 }
 
 // ---------------------------------------------------------------- web push

@@ -165,6 +165,7 @@
   window.HZ = {
     push, bio,
     db, assets, url, users, putFile, pull, prefetch, batch: write,
+    bellReady: async () => { const { data, error } = await sb.rpc("hz_bell_ready"); if (error) throw fail(error); return data === true; },
     async signIn(login, password) { const { error } = await sb.auth.signInWithPassword({ email: toEmail(login), password }); return error; },
     async signOut() { this.stop(); try { await push.off(true); } catch (_) {} try { await sb.auth.signOut({ scope: "local" }); } catch (_) {} },
     async hasSession() { const { data } = await sb.auth.getSession(); return !!(data && data.session); },
