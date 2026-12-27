@@ -203,7 +203,7 @@ function renderReady(){
   {const a=document.activeElement;if(a&&a.id==="rCon")return;}
   const R=rows.filter(isReady).sort((a,b)=>(+b.order||0)-(+a.order||0)),w=W();
   [...readySel].forEach(id=>{if(!R.some(r=>r.id===id))readySel.delete(id);});
-  $("readySum").textContent=R.length?R.length+" תיקים"+(!readyOpen&&readySel.size?" · "+readySel.size+" נבחרו":""):"";
+  $("readySum").textContent=R.length?R.length+" תיקים"+(R.some(isBackup)?" · הזמנות גיבוי: "+R.filter(isBackup).length:"")+(!readyOpen&&readySel.size?" · "+readySel.size+" נבחרו":""):"";
   $("readyCtl").hidden=!R.length;$("readyViews").hidden=!readyOpen;
   document.querySelectorAll("[data-rview]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.rview===readyView));
   {const tg=$("readyToggle");tg.textContent=readyOpen?"צמצום ▴":`הרחבה (${R.length}) ▾`;tg.setAttribute("aria-expanded",readyOpen);}
@@ -211,7 +211,7 @@ function renderReady(){
   const n=readySel.size,cs=[...new Set(String(settings.contractors||"").split(",").map(x=>x.trim()).filter(Boolean))];
   $("readyBar").hidden=!R.length||!w||!readyOpen;
   $("readyBar").innerHTML=`<label class="ck"><input type="checkbox" data-rsall ${R.length&&n===R.length?"checked":""}> בחירת הכל</label><span class="hint">${n?n+" נבחרו":"לסמן תיקים להעברה"}</span><label class="f inl">קבלן<input id="rCon" list="rConL" placeholder="${esc(cs.join(", ")||"שם הקבלן")}" value="${esc(rConDraft)}"></label><datalist id="rConL">${cs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><button class="btn sm primary" type="button" data-rsend ${n?"":"disabled"}>העברה לקבלן${n?" ("+n+")":""}</button>`;
-  $("readyList").innerHTML=R.length?R.map(r=>`<div class="alert rdyrow ${readySel.has(r.id)?"sel":""}" style="--c:var(--ok)">${w?`<input type="checkbox" class="rck" data-rsel="${esc(r.id)}" ${readySel.has(r.id)?"checked":""} aria-label="בחירת ${esc(r.name)}">`:""}<div class="t"><b>${LAMP}${esc(r.name)}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}</b><span>${esc(r.address||"")}${r.soNumber?" · "+esc(r.soNumber):""}${r.contractor?" · קבלן: "+esc(r.contractor):""}${String(r.agentName||"").trim()?" · סוכן: "+esc(String(r.agentName).trim()):""}${r.installWhen?"":` · <b style="color:var(--bad);display:inline">${WHEN_ERR}</b>`}</span></div><div class="amid">${whenBtns(r)}${oldStepsHtml(r,w,true)}</div><button class="btn sm" type="button" data-send="${esc(r.id)}" ${w?"":"disabled"}>העברה לקבלן</button><button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button></div>`).join(""):`<div class="empty">אין כרגע תיקים מוכנים למסירה.</div>`;
+  $("readyList").innerHTML=R.length?R.map(r=>`<div class="alert rdyrow ${readySel.has(r.id)?"sel":""} ${isBackup(r)?"bk":""}" style="--c:var(--ok)">${backupBtn(r)}${w?`<input type="checkbox" class="rck" data-rsel="${esc(r.id)}" ${readySel.has(r.id)?"checked":""} aria-label="בחירת ${esc(r.name)}">`:""}<div class="t"><b>${LAMP}${esc(r.name)}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}</b><span>${esc(r.address||"")}${r.soNumber?" · "+esc(r.soNumber):""}${r.contractor?" · קבלן: "+esc(r.contractor):""}${String(r.agentName||"").trim()?" · סוכן: "+esc(String(r.agentName).trim()):""}${r.installWhen?"":` · <b style="color:var(--bad);display:inline">${WHEN_ERR}</b>`}</span></div><div class="amid">${whenBtns(r)}${oldStepsHtml(r,w,true)}</div><button class="btn sm" type="button" data-send="${esc(r.id)}" ${w?"":"disabled"}>העברה לקבלן</button><button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button></div>`).join(""):`<div class="empty">אין כרגע תיקים מוכנים למסירה.</div>`;
 }
 let rConDraft="";document.addEventListener("input",e=>{if(e.target.id==="rCon")rConDraft=e.target.value;});
 let lastSend=null,lastPri=null;
@@ -298,6 +298,10 @@ const clsLabel=r=>{const p=projOf(r),c=clsOf(r).v;if(!p)return c;if(!c)return p;
 const clsBadge=r=>{const t=clsLabel(r),c=clsOf(r).v;if(!t)return"";return `<span class="ptype ${c==="ביתי"?"home":c?"biz":""}" title="${esc(["אופי הפרויקט: "+(projOf(r)||"לא ידוע"),c].filter(Boolean).join(" · "))}">${esc(t)}</span>`;};
 // שם הסוכן מפריוריטי, ליד שם הלקוח – בפאנל המשרד בלבד. ריק = לא מוצג
 const agentTag=r=>{const a=isOffice()?String(r&&r.agentName||"").trim():"";return a?` <span class="ptype agent" title="שם הסוכן בפריוריטי">סוכן: ${esc(a)}</span>`:"";};
+// דגל "הזמנת גיבוי" – המשרד מסמן ומבטל בלחיצה; לא מוצג בשטח
+const isBackup=r=>!!(r&&r.backupOrder&&r.backupOrder.at);
+const FLAG='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 22V3m0 1h13l-3 4.5L18 13H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path class="ff" d="M5 4h13l-3 4.5L18 13H5z"/></svg>';
+const backupBtn=r=>{if(!isOffice())return"";const on=isBackup(r),b=r.backupOrder||{};return `<button type="button" class="bkf" data-backup="${esc(r.id)}" aria-pressed="${on}" ${W()?"":"disabled"} title="${on?`סומן ${fmtD(b.at)}${b.byName?" · "+esc(b.byName):""} – לחיצה מבטלת`:"סימון כהזמנת גיבוי"}">${FLAG}<span>הזמנת גיבוי</span></button>`;};
 let clsF="all";
 // לפי הספק DC: עד 25 קו״ט ביתי, מעל – מסחרי (מהתיק המקושר, ואם אין – מההספק המוערך בלוח)
 const SITE_KW=25;
@@ -440,7 +444,8 @@ function renderList(){
   $("list").innerHTML=vis.slice(0,LIM).map(r=>{
     const s=SC[stage(r)],L=curLay(r),m=missing(r),nav=wazeUrl(r);
     const field=!isOffice();
-    return `<article class="card" style="--c:${s.c}">
+    return `<article class="card ${isBackup(r)?"bk":""}" style="--c:${s.c}">
+      ${backupBtn(r)}
       <div class="top"><div><h3 class="name">${isReady(r)?LAMP:""}${esc(r.name)} ${clsBadge(r)}${agentTag(r)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div><span class="chip" style="--c:${s.c}">${s.l}</span></div>
       <div class="meta">
         ${isUpg(r)&&!r.pvApproved?`<span class="tag ok">שדרוג – ללא PV ומונה</span>`:`<span class="tag ${r.pvApproved?"ok":""}">${r.pvApproved?"✓ PV מאושר":"PV: ממתין"}</span>`}${r.soNumber?`<span class="tag"><i>פריוריטי:</i> ${esc(r.soNumber)}</span>`:(isOffice()?`<span class="tag miss">אין מס׳ הזמנה בפריוריטי</span>`:"")}
@@ -544,7 +549,7 @@ function renderFile(){
   const map=mapUrl(r),nav=wazeUrl(r),EF=r.entryForm||{};
   $("fileSheet").style.setProperty("--c",s.c);
   $("fileSheet").innerHTML=`
-  <div class="shead"><div><h2 id="fTitle">${esc(r.name||"תיק חדש")} ${clsBadge(r)}${agentTag(r)}</h2><div class="addr">${esc(r.address||"")}${r.order?" · #"+esc(r.order):""}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
+  <div class="shead"><div><h2 id="fTitle">${esc(r.name||"תיק חדש")} ${clsBadge(r)}${agentTag(r)}</h2>${backupBtn(r)}<div class="addr">${esc(r.address||"")}${r.order?" · #"+esc(r.order):""}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
   ${stepsHtml(r)}
 
   ${(()=>{const A=r.adminNote||{},nd=isNadav()&&w&&off,D=admDraft&&admDraft.id===r.id?admDraft:{text:A.text||"",flag:A.flag||""};return off&&(nd||A.text||A.flag)?`<section class="blk" id="sec-admin" style="border-inline-start:4px solid var(--g4)"><h3>הערת מנהל ${A.at?`<span class="hint">${fmtD(A.at)}${A.byName?" · "+esc(A.byName):""}</span>`:""}</h3>
@@ -1253,6 +1258,8 @@ document.addEventListener("click",async e=>{
   const ise=t.closest("[data-isel]");if(ise){ise.checked?inboxSel.add(ise.dataset.isel):inboxSel.delete(ise.dataset.isel);renderInbox();return;}
   const isa=t.closest("[data-isall]");if(isa){const all=inbox.filter(i=>!i.matched&&!i.dismissed),iw=qWords(),vis=iw.length?all.filter(i=>hasAll(hayInbox(i),iw)):all.filter(i=>itab==="sent"?!!i.assignedTo:!i.assignedTo);vis.forEach(i=>isa.checked?inboxSel.add(i.id):inboxSel.delete(i.id));renderInbox();return;}
   const apr=t.closest("[data-autopri]");if(apr&&isOffice()){if(!inboxSel.size)return;apr.disabled=true;await autoPri([...inboxSel]);return;}
+  const bkb=t.closest("[data-backup]");if(bkb){if(!isOffice()||!W())return;const r=rows.find(x=>x.id===bkb.dataset.backup);if(!r)return;const prev=r.backupOrder||null,v=isBackup(r)?null:{at:now(),by:me&&me.id||null,byName:myNm};
+    const draw=()=>{renderReady();renderList();if(openId===r.id&&!sheetFocused())renderFile();};r.backupOrder=v;draw();if(!await patch(r.id,{backupOrder:v})){const c=rows.find(x=>x.id===r.id);if(c)c.backupOrder=prev;draw();}return;}
   const wn=t.closest("[data-when]");if(wn&&isOffice()&&W()){const r=rows.find(x=>x.id===wn.dataset.cid),v=r.installWhen===wn.dataset.when?null:wn.dataset.when;r.installWhen=v;document.querySelectorAll(`[data-when][data-cid="${wn.dataset.cid}"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.when===v));await patch(r.id,{installWhen:v});if(isOffice())renderReady();return;}
   const ug=t.closest("[data-upg]");if(ug&&isOffice()){await patch(ug.dataset.cid,{orderType:ug.dataset.upg});return;}
   const yn=t.closest("[data-yn]");if(yn&&efDraft){efDraft[yn.dataset.yn]=efDraft[yn.dataset.yn]===yn.dataset.v?"":yn.dataset.v;document.querySelectorAll(`[data-yn="${yn.dataset.yn}"]`).forEach(b=>b.setAttribute("aria-pressed",efDraft[yn.dataset.yn]===b.dataset.v));if(yn.dataset.yn==="prodMeter"&&$("efProdBox")){const r=rows.find(x=>x.id===efFor);$("efProdBox").hidden=!(r&&needProd(r,efDraft));}return;}
