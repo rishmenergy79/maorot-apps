@@ -182,6 +182,7 @@ label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-siz
       <span class="calnav"><button class="btn sm" type="button" id="bPrev">→ חודש קודם</button><button class="btn sm" type="button" id="bNow">החודש</button><button class="btn sm" type="button" id="bNext">חודש הבא ←</button><button class="btn sm primary" type="button" id="bAdd" hidden>+ התקנה</button></span></h2>
     <div class="blegend" id="bLegend" role="group" aria-label="סטטוסים – לחיצה מציגה את כל ההתקנות בסטטוס"></div>
     <div class="bstat" id="bStatList" hidden></div>
+    <div class="bstat bfol" id="bFollow" hidden></div>
     <div class="mcal" id="bCal"></div>
     <div id="bTable"></div>
     <h2 class="sec-h" id="readyH">מוכן למסירה <small id="readySum"></small>
@@ -272,6 +273,18 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 .bsl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px;max-height:340px;overflow:auto}
 .bsl button{font:inherit;text-align:start;display:flex;flex-direction:column;gap:2px;background:var(--chip);border:0;border-inline-start:4px solid var(--c);border-radius:8px;padding:6px 9px;cursor:pointer;color:var(--fg)}
 .bsl button span{font-size:12px;color:var(--muted)}.bsl button:hover{outline:2px solid var(--c)}
+.f select#iStatus{background-color:var(--c);border-color:var(--c);color:#fff;font-weight:700;opacity:1}.f select#iStatus option{background:var(--surface);color:var(--fg);font-weight:400}
+.bfol{--c:#16a34a}.foll{display:flex;flex-direction:column;gap:6px;max-height:380px;overflow:auto}
+.foli{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.9fr);gap:6px 14px;align-items:center;background:var(--chip);border-radius:9px;padding:6px 10px;border-inline-start:4px solid var(--c)}
+.foln{font:inherit;color:inherit;background:none;border:0;padding:4px 0;text-align:start;cursor:pointer;display:flex;flex-direction:column;min-width:0}.foln b{overflow-wrap:anywhere}.foln span{font-size:12px;color:var(--muted)}
+.folx,.folm{display:flex;flex-direction:column;gap:6px}.folm[hidden]{display:none}
+.folr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;background:var(--surface);border:1px solid var(--line);border-inline-start:4px solid #d32f2f;border-radius:9px;padding:5px 10px}.folr.ok{border-inline-start-color:#16a34a}
+.folr small{color:var(--muted);font-size:12px}
+.yn2{display:inline-flex;margin-inline-start:auto;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.yn2 button{font:inherit;font-size:14px;border:0;background:var(--surface);color:var(--muted);padding:6px 14px;min-height:38px;cursor:pointer;white-space:nowrap}
+.yn2 button[aria-pressed="true"]{background:#d32f2f;color:#fff;font-weight:700}.yn2 button[data-v="1"][aria-pressed="true"]{background:#15803d}
+.yn2 button:focus-visible,.foln:focus-visible{outline:3px solid var(--sun);outline-offset:-3px}
+@media (max-width:640px){.foli{grid-template-columns:1fr}}
 .ich.hit,.btab tr.hit td{outline:3px solid var(--sun);outline-offset:-1px;background:#fff7e6}
 .thb{font:inherit;font-weight:700;color:inherit;background:transparent;border:0;border-radius:6px;padding:3px 4px;cursor:pointer;white-space:nowrap}
 .thb:hover,.thb.on{background:rgba(255,255,255,.15);color:#fff}.thb.on{text-decoration:underline}
@@ -388,6 +401,6 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
 <script defer src="backend.js?v=db5f148302"></script>
-<script defer src="app.js?v=16ebc5ffe5"></script>
+<script defer src="app.js?v=6eae6ce892"></script>
 </body>
 </html>
