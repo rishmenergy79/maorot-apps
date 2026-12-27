@@ -338,6 +338,15 @@ const stKey=i=>ISC[i.status]?i.status:"planned",kwSum=l=>Math.round(l.reduce((s,
 function bGroupsHtml(fl){
   return BG_ORD.map(k=>[k,fl.filter(i=>stKey(i)===k)]).filter(([,l])=>l.length).map(([k,l])=>{const st=ISC[k],op=!!bGrp[k],kw=kwSum(l);
     return `<section class="bg" style="--c:${st.c}"><button type="button" class="bgh" data-bgrp="${k}" aria-expanded="${op}"><b>${esc(st.l)}</b><span class="n">${l.length}</span>${kw?`<small>${kw} קו״ט</small>`:""}<i aria-hidden="true">${op?"▴":"▾"}</i></button>${op?`<div class="bgr hd" aria-hidden="true"><span>שם לקוח</span><span>תאריך</span><span class="kw">הספק</span><span class="who">מתקין</span><span class="nt">הערות תפעול</span><span class="pay">סטטוס גבייה</span></div>`+l.map(i=>`<button type="button" class="bgr" data-inst="${esc(i.id)}" id="bt_${esc(i.id)}"><b title="${esc(i.name)}">${esc(i.name||"ללא שם")}</b><span>${i.date?fmtIso(i.date):"לא שובץ"}</span><span class="kw">${i.kw?esc(i.kw)+" קו״ט":"—"}</span><span class="who">${esc(i.installer||"—")}</span><span class="nt" title="${esc(i.opsNotes||"")}">${esc(i.opsNotes||"")}</span><span class="pay" title="${esc(i.payStatus||"")}">${esc(i.payStatus||"")}</span></button>`).join(""):""}</section>`;}).join("")||`<div class="empty">אין התקנות שמתאימות לסינון</div>`;}
+// סיכום חודשי: כמה קו״ט הותקן (סטטוס "התקנה הסתיימה") בכל חודש, לפי תאריך ההתקנה. מתעדכן עם כל שינוי בלוח
+const kwF=n=>n.toLocaleString("he-IL",{maximumFractionDigits:1});
+const kwNum=i=>parseFloat(String(i.kw??"").replace(/,/g,""))||0,kwSumOf=l=>l.reduce((s,i)=>s+kwNum(i),0);
+function renderKw(){const box=$("bKw");if(!box)return;const y=bMonth.getFullYear(),cur=ym(bMonth),today=ym(new Date());
+  const M=MONTHS.map((n,k)=>{const m=y+"-"+String(k+1).padStart(2,"0"),a=installs.filter(i=>inMonth(i,m)),d=a.filter(i=>i.status==="done");return{n,m,c:a.length,dc:d.length,kw:kwSumOf(d),all:kwSumOf(a),miss:d.filter(i=>!kwNum(i))};});
+  const x=M[bMonth.getMonth()],max=Math.max(1,...M.map(q=>q.kw)),yr=M.reduce((s,q)=>s+q.kw,0),yc=M.reduce((s,q)=>s+q.dc,0);
+  box.innerHTML=`<div class="kwh"><div><span>הותקן ב${x.n} ${y}</span><b>${kwF(x.kw)} <small>קו״ט</small></b><span>${x.dc===1?"התקנה אחת הסתיימה":x.dc+" התקנות הסתיימו"} · בלוח החודש ${x.c} התקנות, ${kwF(x.all)} קו״ט</span>${x.miss.length?`<span class="kwm">בלי הספק רשום, לא נספרו: ${x.miss.map(i=>`<button type="button" data-inst="${esc(i.id)}">${esc(i.name||"ללא שם")}</button>`).join(" ")}</span>`:""}</div>
+    <div class="kwy"><span>סה״כ ${y}</span><b>${kwF(yr)} <small>קו״ט</small></b><span>${yc} התקנות</span></div></div>
+    <div class="kws">${M.map(q=>`<button type="button" data-kwm="${q.m}" aria-pressed="${q.m===cur}" class="${q.m===today?"now":""}" title="${q.n} ${y}: ${kwF(q.kw)} קו״ט, ${q.dc} התקנות שהסתיימו"><b>${q.kw?kwF(q.kw):"–"}</b><i style="height:${q.kw?Math.max(3,Math.round(q.kw/max*44)):0}px"></i><span>${q.n}</span></button>`).join("")}</div>`;}
 function renderBoard(){
   if(!bMonth){const d=new Date();bMonth=new Date(d.getFullYear(),d.getMonth(),1);}
   const m=ym(bMonth),t=iso(new Date());
@@ -345,7 +354,7 @@ function renderBoard(){
   $("bAdd").hidden=!W();
   const execRows=rows.filter(r=>r.execDate&&!installs.some(i=>i.clientId===r.id&&i.date===r.execDate));
   $("bLegend").innerHTML=IST.map(([k,l,c])=>`<button type="button" class="lg" data-bstat="${k}" style="--c:${c}" aria-pressed="${bStat===k}"><span>${l}</span><b>${installs.filter(i=>(i.status||"planned")===k).length}</b></button>`).join("")+`<button type="button" class="lg exec" data-bstat="exec" style="--c:#0e7490" aria-pressed="${bStat==="exec"}"><span>כניסה לביצוע מתיק</span><b>${execRows.length}</b></button>`;
-  renderBStat(execRows);renderFollow();renderBells();
+  renderBStat(execRows);renderFollow();renderBells();renderKw();
   const first=new Date(bMonth),start=new Date(first);start.setDate(1-first.getDay());
   const last=new Date(bMonth.getFullYear(),bMonth.getMonth()+1,0),end=new Date(last);end.setDate(last.getDate()+(6-last.getDay()));
   const cells=[];for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1))cells.push(new Date(d));
@@ -1280,6 +1289,7 @@ document.addEventListener("click",async e=>{
   const ih=t.closest("[data-ihit]");if(ih){goInbox(ih.dataset.ihit);return;}
   const bdn=t.closest("[data-belldone]");if(bdn){bellDone(bdn);return;}
   if(t.closest("[data-belltoggle]")){bellShow=!bellShow;try{localStorage.setItem("hz_bellShow",bellShow?"1":"0");}catch(_){}renderBells();return;}
+  const km=t.closest("[data-kwm]");if(km){const [y,m]=km.dataset.kwm.split("-");bMonth=new Date(+y,+m-1,1);renderBoard();return;}
   const ob=t.closest("[data-opsbell]");if(ob){opsBell(ob);return;}
   const fo=t.closest("[data-fol]");if(fo){setFol(fo.dataset.iid,fo.dataset.fol,!!fo.dataset.v);return;}
   if(t.closest("[data-foltoggle]")){folShow=!folShow;try{localStorage.setItem("hz_folShow",folShow?"1":"0");}catch(_){}renderFollow();return;}

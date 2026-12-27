@@ -180,6 +180,7 @@ label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-siz
   <div id="officeView">
     <h2 class="sec-h" id="boardH">לוח כניסות לביצוע והתקנות <small id="bLbl"></small>
       <span class="calnav"><button class="btn sm" type="button" id="bPrev">→ חודש קודם</button><button class="btn sm" type="button" id="bNow">החודש</button><button class="btn sm" type="button" id="bNext">חודש הבא ←</button><button class="btn sm primary" type="button" id="bAdd" hidden>+ התקנה</button></span></h2>
+    <div class="kwbox" id="bKw"></div>
     <div class="blegend" id="bLegend" role="group" aria-label="סטטוסים – לחיצה מציגה את כל ההתקנות בסטטוס"></div>
     <div class="bstat" id="bStatList" hidden></div>
     <div class="bstat bbell" id="bBells" hidden></div>
@@ -277,6 +278,15 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 .f select#iStatus{background-color:var(--c);border-color:var(--c);color:#fff;font-weight:700;opacity:1}.f select#iStatus option{background:var(--surface);color:var(--fg);font-weight:400}
 .opsh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:4px}.opsh .hint.err{color:var(--bad);font-weight:700}
 .opsb{font:inherit;font-size:14px;font-weight:700;background:var(--sun);color:#1a1200;border:0;border-radius:999px;padding:5px 14px;min-height:36px;cursor:pointer}.opsb:disabled{opacity:.55;cursor:default}.opsb:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
+.kwbox{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-top:5px solid #16a34a;border-radius:12px;padding:12px 14px;margin:0 0 10px}
+.kwh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px}.kwh>div{display:flex;flex-direction:column}.kwh span{font-size:13px;color:var(--muted)}
+.kwh b{font-size:28px;line-height:1.2;color:#15803d;font-variant-numeric:tabular-nums}.kwh small{font-size:15px}.kwy b{font-size:20px;color:var(--fg)}
+.kwh .kwm{color:var(--bad)}.kwm button{font:inherit;color:inherit;background:none;border:0;padding:2px 3px;text-decoration:underline;cursor:pointer}
+.kws{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.kws button{font:inherit;color:inherit;background:none;border:1px solid transparent;border-radius:8px;padding:4px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-height:92px;min-width:0}
+.kws b{font-size:13px;font-variant-numeric:tabular-nums}.kws i{display:block;width:60%;max-width:34px;background:#16a34a;border-radius:4px 4px 0 0}.kws span{font-size:12px;color:var(--muted)}
+.kws button:hover{background:var(--chip)}.kws .now span{font-weight:800;color:var(--fg)}.kws [aria-pressed="true"]{border-color:#16a34a;background:var(--chip)}.kws button:focus-visible{outline:3px solid var(--sun)}
+@media (max-width:640px){.kws{grid-template-columns:repeat(6,minmax(0,1fr))}.kws button{min-height:84px}}
 .bbell{--c:#f7941d}.bnote{white-space:pre-wrap;overflow-wrap:anywhere;flex:1 1 160px}.yn2 .okb{background:#15803d;color:#fff;font-weight:700}
 .bfol{--c:#16a34a}.foll{display:flex;flex-direction:column;gap:6px;max-height:380px;overflow:auto}
 .foli{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.9fr);gap:6px 14px;align-items:center;background:var(--chip);border-radius:9px;padding:6px 10px;border-inline-start:4px solid var(--c)}
@@ -405,6 +415,6 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
 <script defer src="backend.js?v=c522d111b2"></script>
-<script defer src="app.js?v=7523103304"></script>
+<script defer src="app.js?v=ad2ad01d9b"></script>
 </body>
 </html>
