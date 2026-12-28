@@ -38,6 +38,11 @@ const wazeUrl=r=>{const g=(r.roofGeo||"").match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)
 const lays=r=>Array.isArray(r.layouts)?r.layouts:[];
 const curLay=r=>{const l=lays(r);return l.length?l[l.length-1]:null;};
 const isUpg=r=>r.orderType==="upgrade";
+// one place that decides "PV approved" for the whole app: the mark, or the approval file that is in the file, or the approval registered in Priority (pvPri, by the scheduled task).
+// pvOff = the office cancelled the mark by hand; it holds until someone marks again or a newer file is attached
+const pvFix=r=>{if(r.pvApproved)return r;const f=r.pvFile&&r.pvFile.id?r.pvFile:null,p=r.pvPri&&r.pvPri.ref?r.pvPri:null;
+  if(r.pvOff&&!(f&&(f.at||0)>r.pvOff))return r;if(!f&&!p)return r;
+  return{...r,pvApproved:true,pvBy:p?"פריוריטי":"הקובץ שבתיק",pvAt:r.pvAt||(p&&p.at)||(f&&f.at)||null,pvRef:r.pvRef||(p?p.ref:"")};};
 const UPG_SKIP=["אישור PV","קובץ אישור PV","בחירת אישור PV","מספר מונה","מונה ייצור (כן / לא)"];
 const looksUpg=r=>!r.orderType&&!r.pvApproved&&!r.pvRef&&!r.pvFile&&!r.sentToContractorAt&&/שדרוג|הגבהת|תוספת|הגדלת מערכת|הרחבת מערכת|החלפת (ממיר|פאנל)/.test((r.name||"")+" "+(r.notes||""));
 const missing=r=>{const m=[];if(!r.address)m.push("כתובת");if(!r.meterNumber&&!isUpg(r))m.push("מונה");if(!r.inverter)m.push("ממיר");if(!r.soNumber)m.push("מס׳ פריוריטי");if(!(r.entryForm&&r.entryForm.submittedAt))m.push("טופס כניסה");return m;};
@@ -354,7 +359,7 @@ function renderBStat(execRows){const box=$("bStatList");if(!box)return;if(!bStat
   box.style.setProperty("--c",st.c);box.hidden=false;
   box.innerHTML=`<div class="bsh"><b>${esc(st.l)}</b><span class="hint">${it.length} ${ex?"תיקים":"התקנות"} · לחיצה קופצת להתקנה בלוח</span><button class="btn sm" type="button" data-bstat="${bStat}" aria-label="סגירה">✕</button></div>${it.length?`<div class="bsl">${it.map(x=>`<button type="button" data-bjump="${esc(x.id)}" data-ex="${x.ex?1:""}"><b>${esc(x.name||"ללא שם")}</b><span>${x.date?fmtIso(x.date)+"."+x.date.slice(2,4):x.month?"חודש "+esc(x.month.slice(5)+"/"+x.month.slice(2,4))+" · ללא תאריך":"לא שובץ"}${x.who?" · "+esc(x.who):""}${x.kw?" · "+esc(x.kw)+" קו״ט":""}${x.site?" · "+esc(x.site):""}</span></button>`).join("")}</div>`:'<p class="hint">אין התקנות בסטטוס הזה.</p>'}`;}
 function bJump(id,ex){const i=ex?null:installs.find(x=>x.id===id),r=ex?rows.find(x=>x.id===id):null,d=(i&&(i.date||i.month))||(r&&r.execDate)||"";
-  if(d){const [y,m]=d.split("-");bMonth=new Date(+y,+m-1,1);}bFilt={};if(i){bOpen=true;bGrp[stKey(i)]=1;bSave();}renderBoard();
+  if(d){const [y,m]=d.split("-");bMonth=new Date(+y,+m-1,1);}bFilt={};if(i){if(stKey(i)!=="inprogress")bOpen=true;bGrp[stKey(i)]=1;bSave();}renderBoard();
   const els=[...document.querySelectorAll(ex?`#bCal [data-open="${CSS.escape(id)}"]`:`#bCal [data-inst="${CSS.escape(id)}"],#bt_${CSS.escape(id)}`)];
   if(!els.length){if(i)showInstall(id);else if(r)openFile(id);return;}
   els[els.length-1].scrollIntoView({behavior:"smooth",block:"center"});els.forEach(e=>{e.classList.add("hit");setTimeout(()=>e.classList.remove("hit"),3500);});}
@@ -364,8 +369,12 @@ let bView="groups",bOpen=true,bGrp={inprogress:1,approved:1,ready:1};
 try{if(localStorage.getItem("hz_bView")==="table")bView="table";bOpen=localStorage.getItem("hz_bOpen")!=="0";const g=JSON.parse(localStorage.getItem("hz_bGrp")||"null");if(g&&typeof g==="object")bGrp={...bGrp,...g};}catch(_){}
 const bSave=()=>{try{localStorage.setItem("hz_bView",bView);localStorage.setItem("hz_bOpen",bOpen?"1":"0");localStorage.setItem("hz_bGrp",JSON.stringify(bGrp));}catch(_){}};
 const stKey=i=>ISC[i.status]?i.status:"planned",kwSum=l=>Math.round(l.reduce((s,i)=>s+(parseFloat(i.kw)||0),0)*10)/10;
+// "בתהליך התקנה" הוא רשימת עבודה פתוחה, לא רשימה של חודש: כל התקנה בסטטוס הזה, מכל החודשים, הוותיקה ראשונה, עד שהיא מסתיימת. מוצגת תמיד, בכל חודש ובכל תצוגה
+const openWork=()=>installs.filter(i=>stKey(i)==="inprogress").map(i=>{const d=parseIso(i.date);return{i,k:i.date||(i.month?i.month+"-99":"0000"),days:d?Math.floor((new Date().setHours(0,0,0,0)-d)/DAY):null};}).sort((a,b)=>a.k.localeCompare(b.k));
+function openWorkHtml(){const L=openWork();if(!L.length)return"";const st=ISC.inprogress,op=bGrp.inprogress!==0,old=L.filter(x=>x.days>30).length,kw=kwSum(L.map(x=>x.i)),tbl=bView==="table"&&bOpen,m=ym(bMonth);
+  return `<section class="bg bopen" style="--c:${st.c}"><button type="button" class="bgh" data-bgrp="inprogress" aria-expanded="${op}"><b>${esc(st.l)} – כל הפתוחות</b><span class="n">${L.length}</span><small>${kw?kw+" קו״ט · ":""}מכל החודשים, עד שמסתיימות</small>${old?`<span class="late">${old} פתוחות מעל 30 יום</span>`:""}<i aria-hidden="true">${op?"▴":"▾"}</i></button>${op?`<div class="bgr hd" aria-hidden="true"><span>שם לקוח</span><span>תאריך</span><span class="kw">הספק</span><span class="who">מתקין</span><span class="nt">הערות תפעול</span><span class="pay">סטטוס גבייה</span></div>`+L.map(({i,days})=>`<button type="button" class="bgr" data-inst="${esc(i.id)}" ${tbl&&inMonth(i,m)?"":`id="bt_${esc(i.id)}"`}><b title="${esc(i.name)}">${esc(i.name||"ללא שם")}</b><span class="dy">${i.date?fmtIso(i.date)+"."+i.date.slice(2,4):i.month?esc(i.month.slice(5)+"/"+i.month.slice(2,4)):"לא שובץ"}<em class="${days>30?"r":days>14?"o":""}">${days===null?"בלי תאריך":days<0?"עתידית":days===0?"היום":days===1?"יום אחד":days+" ימים"}</em></span><span class="kw">${i.kw?esc(i.kw)+" קו״ט":"—"}</span><span class="who">${esc(i.installer||"—")}</span><span class="nt" title="${esc(i.opsNotes||"")}">${esc(i.opsNotes||"")}</span><span class="pay" title="${esc(i.payStatus||"")}">${esc(i.payStatus||"")}</span></button>`).join(""):""}</section>`;}
 function bGroupsHtml(fl){
-  return BG_ORD.map(k=>[k,fl.filter(i=>stKey(i)===k)]).filter(([,l])=>l.length).map(([k,l])=>{const st=ISC[k],op=!!bGrp[k],kw=kwSum(l);
+  return BG_ORD.filter(k=>k!=="inprogress").map(k=>[k,fl.filter(i=>stKey(i)===k)]).filter(([,l])=>l.length).map(([k,l])=>{const st=ISC[k],op=!!bGrp[k],kw=kwSum(l);
     return `<section class="bg" style="--c:${st.c}"><button type="button" class="bgh" data-bgrp="${k}" aria-expanded="${op}"><b>${esc(st.l)}</b><span class="n">${l.length}</span>${kw?`<small>${kw} קו״ט</small>`:""}<i aria-hidden="true">${op?"▴":"▾"}</i></button>${op?`<div class="bgr hd" aria-hidden="true"><span>שם לקוח</span><span>תאריך</span><span class="kw">הספק</span><span class="who">מתקין</span><span class="nt">הערות תפעול</span><span class="pay">סטטוס גבייה</span></div>`+l.map(i=>`<button type="button" class="bgr" data-inst="${esc(i.id)}" id="bt_${esc(i.id)}"><b title="${esc(i.name)}">${esc(i.name||"ללא שם")}</b><span>${i.date?fmtIso(i.date):"לא שובץ"}</span><span class="kw">${i.kw?esc(i.kw)+" קו״ט":"—"}</span><span class="who">${esc(i.installer||"—")}</span><span class="nt" title="${esc(i.opsNotes||"")}">${esc(i.opsNotes||"")}</span><span class="pay" title="${esc(i.payStatus||"")}">${esc(i.payStatus||"")}</span></button>`).join(""):""}</section>`;}).join("")||`<div class="empty">אין התקנות שמתאימות לסינון</div>`;}
 // סיכום חודשי: כמה קו״ט הותקן (סטטוס "התקנה הסתיימה") בכל חודש, לפי תאריך ההתקנה. מתעדכן עם כל שינוי בלוח
 const kwF=n=>n.toLocaleString("he-IL",{maximumFractionDigits:1});
@@ -415,20 +424,21 @@ function renderBoard(){
   const fl=bFiltered(list),kw2=fl.reduce((s,i)=>s+(parseFloat(i.kw)||0),0),fk=Object.keys(bFilt).filter(k=>bFilt[k]!=null);
   const bctl=`<h3 class="sec-h bctl">התקנות החודש <small>${list.length} התקנות</small><span class="calnav">${bOpen?`<span class="rviews" role="group" aria-label="תצוגת הרשימה"><button class="btn sm" type="button" data-bview="groups" aria-pressed="${bView==="groups"}">מקובץ</button><button class="btn sm" type="button" data-bview="table" aria-pressed="${bView==="table"}">טבלה מלאה</button></span>`:""}<button class="btn sm" type="button" data-btoggle aria-expanded="${bOpen}">${bOpen?"צמצום ▴":`הרחבה (${list.length}) ▾`}</button></span></h3>`;
   const foot=`<p class="hint">${fk.length?`מוצגות ${fl.length} מתוך ${list.length} · מסונן לפי ${fk.map(k=>`${BCOL_L[k]}: ${esc(bFilt[k]||"ריק")}`).join(", ")} <button class="btn sm" type="button" data-bfclear>ניקוי סינון</button> · `:""}${list.length} התקנות בחודש · סה״כ הספק מוערך ${Math.round((fk.length?kw2:kw)*10)/10} קו״ט${fk.length?" (מהמוצגות)":""}</p>`;
-  if(list.length&&!bOpen){$("bTable").innerHTML=bctl;return;}
-  if(list.length&&bView==="groups"){$("bTable").innerHTML=bctl+bGroupsHtml(fl)+foot;return;}
-  $("bTable").innerHTML=list.length?bctl+`<div class="bwrap"><table class="btab"><thead><tr>${BCOLS.map(([k,l])=>`<th><button type="button" class="thb ${bFilt[k]!=null?"on":""}" data-bcol="${k}" aria-haspopup="menu" title="מיון וסינון לפי ${l}">${l} <span aria-hidden="true">${bSort.k===k?(bSort.dir>0?"▲":"▼"):bFilt[k]!=null?"⏷":"⌄"}</span></button></th>`).join("")}</tr></thead><tbody>${fl.map(i=>{const st=ISC[i.status]||ISC.planned,stp=siteOf(i);return `<tr data-inst="${esc(i.id)}" id="bt_${esc(i.id)}" style="--c:${st.c}"><td><b>${esc(i.name)}</b>${i.clientId?' <span class="hint">· תיק</span>':""}</td><td>${i.date?fmtIso(i.date):'<span class="hint">לא שובץ</span>'}</td><td>${stp.v?`<span class="stype ${stp.v==="מסחרי"?"com":stp.v==="חקלאי"?"agri":"home"}">${esc(stp.v)}</span>${stp.auto?' <span class="hint">(אוטומטי)</span>':""}`:'<span class="hint">—</span>'}</td><td>${esc(i.kw||"")}</td><td>${esc(i.panel||"")}</td><td>${esc(i.inverter||"")}</td><td>${esc(i.installer||"")}</td><td style="color:${st.c};font-weight:700">${esc(st.l)}</td><td>${esc(i.opsNotes||"")}${i.opsNotes?` <span class="hint">(${fmtD(i.opsNotesAt||i.createdAt)})</span>${i.priNotesSyncedAt&&i.priNotesSynced===i.opsNotes?` <span class="hint" title="הועבר להערות רישוי בפריוריטי">✓ פריוריטי</span>`:""}`:""}</td><td>${esc(i.payStatus||"")}</td></tr>`;}).join("")||`<tr><td colspan="${BCOLS.length}" style="text-align:center">אין התקנות שמתאימות לסינון</td></tr>`}</tbody></table></div><div class="bmenu" id="bMenu" hidden role="menu"></div>`+foot:`<div class="empty">אין התקנות בחודש הזה.${w?" אפשר להוסיף עם הכפתור + ליד היום או \"+ התקנה\".":""}</div>`;
+  const ow=openWorkHtml(),inp=list.filter(i=>stKey(i)==="inprogress").length;
+  if(list.length&&!bOpen){$("bTable").innerHTML=ow+bctl;return;}
+  if(list.length&&bView==="groups"){$("bTable").innerHTML=ow+bctl+(inp?`<p class="hint">${inp===1?"התקנה אחת של החודש נמצאת":inp+" מהתקנות החודש נמצאות"} בתהליך ומופיעות ברשימה הפתוחה שלמעלה.</p>`.replace(inp===1?"ומופיעות":"~",inp===1?"ומופיעה":"~"):"")+(fl.some(i=>stKey(i)!=="inprogress")?bGroupsHtml(fl):"")+foot;return;}
+  $("bTable").innerHTML=ow+(list.length?bctl+`<div class="bwrap"><table class="btab"><thead><tr>${BCOLS.map(([k,l])=>`<th><button type="button" class="thb ${bFilt[k]!=null?"on":""}" data-bcol="${k}" aria-haspopup="menu" title="מיון וסינון לפי ${l}">${l} <span aria-hidden="true">${bSort.k===k?(bSort.dir>0?"▲":"▼"):bFilt[k]!=null?"⏷":"⌄"}</span></button></th>`).join("")}</tr></thead><tbody>${fl.map(i=>{const st=ISC[i.status]||ISC.planned,stp=siteOf(i);return `<tr data-inst="${esc(i.id)}" id="bt_${esc(i.id)}" style="--c:${st.c}"><td><b>${esc(i.name)}</b>${i.clientId?' <span class="hint">· תיק</span>':""}</td><td>${i.date?fmtIso(i.date):'<span class="hint">לא שובץ</span>'}</td><td>${stp.v?`<span class="stype ${stp.v==="מסחרי"?"com":stp.v==="חקלאי"?"agri":"home"}">${esc(stp.v)}</span>${stp.auto?' <span class="hint">(אוטומטי)</span>':""}`:'<span class="hint">—</span>'}</td><td>${esc(i.kw||"")}</td><td>${esc(i.panel||"")}</td><td>${esc(i.inverter||"")}</td><td>${esc(i.installer||"")}</td><td style="color:${st.c};font-weight:700">${esc(st.l)}</td><td>${esc(i.opsNotes||"")}${i.opsNotes?` <span class="hint">(${fmtD(i.opsNotesAt||i.createdAt)})</span>${i.priNotesSyncedAt&&i.priNotesSynced===i.opsNotes?` <span class="hint" title="הועבר להערות רישוי בפריוריטי">✓ פריוריטי</span>`:""}`:""}</td><td>${esc(i.payStatus||"")}</td></tr>`;}).join("")||`<tr><td colspan="${BCOLS.length}" style="text-align:center">אין התקנות שמתאימות לסינון</td></tr>`}</tbody></table></div><div class="bmenu" id="bMenu" hidden role="menu"></div>`+foot:`<div class="empty">אין התקנות בחודש הזה.${w?" אפשר להוסיף עם הכפתור + ליד היום או \"+ התקנה\".":""}</div>`);
 }
 // אחרי "התקנה הסתיימה": התקנת מפסק, ורק כשבוצע – תיאום בודק פרטי. כל סימון נשמר מיד ונרשם בלוג ההתקנה
 const FOL=[["breaker","יש להתקין מפסק"],["inspector","יש לתאם בודק פרטי"]];
 const folDone=(i,k)=>!!(i&&i[k]&&i[k].at),folOpen=i=>stKey(i)==="done"&&!i.hist&&!(folDone(i,"breaker")&&folDone(i,"inspector"));
 const folRows=i=>FOL.filter(([k])=>k==="breaker"||folDone(i,"breaker")).map(([k,l])=>{const on=folDone(i,k),x=i[k]||{};
   return `<div class="folr ${on?"ok":""}"><b>${l}</b>${on?`<small>${fmtD(x.at)}${x.byName?" · "+esc(x.byName):""}</small>`:""}<span class="yn2" role="group" aria-label="${l}"><button type="button" data-fol="${k}" data-iid="${esc(i.id)}" data-v="1" aria-pressed="${on}" ${W()?"":"disabled"}>בוצע</button><button type="button" data-fol="${k}" data-iid="${esc(i.id)}" data-v="" aria-pressed="${!on}" ${W()?"":"disabled"}>לא בוצע</button></span></div>`;}).join("");
-let folShow=true;try{folShow=localStorage.getItem("hz_folShow")!=="0";}catch(_){}
+let folF="";const folNeed=i=>folDone(i,"breaker")?"inspector":"breaker";let folShow=true;try{folShow=localStorage.getItem("hz_folShow")!=="0";}catch(_){}
 function renderFollow(){const box=$("bFollow");if(!box)return;const L=installs.filter(folOpen).sort((a,b)=>(b.date||b.month||"").localeCompare(a.date||a.month||""));
   box.hidden=!L.length;if(!L.length){box.innerHTML="";return;}
-  const n=L.filter(i=>!folDone(i,"breaker")).length,y=box.querySelector(".foll"),top=y?y.scrollTop:0;
-  box.innerHTML=`<div class="bsh"><b>השלמות אחרי התקנה</b><span class="hint">${[n?n+" להתקנת מפסק":"",L.length-n?(L.length-n)+" לתיאום בודק פרטי":""].filter(Boolean).join(" · ")}</span><button class="btn sm" type="button" data-foltoggle aria-expanded="${folShow}">${folShow?"צמצום ▴":`הרחבה (${L.length}) ▾`}</button></div>${folShow?`<div class="foll">${L.map(i=>`<div class="foli"><button type="button" class="foln" data-inst="${esc(i.id)}"><b>${esc(i.name||"ללא שם")}</b><span>${i.date?fmtIso(i.date)+"."+i.date.slice(2,4):"ללא תאריך"}${i.installer?" · "+esc(i.installer):""}</span></button><div class="folx">${folRows(i)}</div></div>`).join("")}</div>`:""}`;
+  const n=L.filter(i=>folNeed(i)==="breaker").length,V=folF?L.filter(i=>folNeed(i)===folF):L,y=box.querySelector(".foll"),top=y?y.scrollTop:0;
+  box.innerHTML=`<div class="bsh"><b>השלמות אחרי התקנה</b>${folShow?`<span class="folf" role="group" aria-label="סינון ההשלמות">${[["","הכול",L.length],["breaker","צריך מפסק",n],["inspector","צריך בודק פרטי",L.length-n]].map(([k,l,c])=>`<button type="button" class="btn sm" data-folf="${k}" aria-pressed="${folF===k}">${l} <b>${c}</b></button>`).join("")}</span>`:`<span class="hint">${n} צריכות מפסק · ${L.length-n} צריכות בודק פרטי</span>`}<button class="btn sm" type="button" data-foltoggle aria-expanded="${folShow}">${folShow?"צמצום ▴":`הרחבה (${L.length}) ▾`}</button></div>${folShow?`<div class="foll">${V.length?"":`<p class="hint">${folF==="breaker"?"אין התקנות שצריכות מפסק.":"אין התקנות שצריכות בודק פרטי."}</p>`}${V.map(i=>`<div class="foli"><button type="button" class="foln" data-inst="${esc(i.id)}"><b>${esc(i.name||"ללא שם")}</b><span>${i.date?fmtIso(i.date)+"."+i.date.slice(2,4):"ללא תאריך"}${i.installer?" · "+esc(i.installer):""}</span></button><div class="folx">${folRows(i)}</div></div>`).join("")}</div>`:""}`;
   const z=box.querySelector(".foll");if(z)z.scrollTop=top;}
 function drawMiniFol(){const b=$("iFol");if(!b)return;const i=installs.find(x=>x.id===b.dataset.iid);b.hidden=!i||i.hist||$("iStatus").value!=="done";b.innerHTML=i?folRows(i):"";}
 const folBusy=new Set();
@@ -685,7 +695,7 @@ function renderFile(){
     ${off||r.fieldNote?fld("fieldNote",off?"הערה לשטח (מוצגת בפאנל השטח)":"הערה מהמשרד",r,{full:1,area:1,office:1}):""}
   </div><div class="linkrow">${map?`<a href="${esc(map)}" target="_blank" rel="noopener">📍 מפה</a>`:""}${nav?`<a href="${esc(nav)}" target="_blank" rel="noopener">🚗 ניווט בוויז</a>`:""}${r.phone&&telHref(r.phone)?`<a href="${telHref(r.phone)}" dir="ltr">${esc(r.phone)}</a>`:""}</div></section>
 
-  <section class="blk"><h3>נתוני הזמנה וחשמל <span class="chip" style="--c:${r.pvApproved||isUpg(r)?"var(--ok)":"var(--g1)"}">${r.pvApproved?"PV מאושר "+(r.pvAt?fmtD(r.pvAt):""):isUpg(r)?"שדרוג – לא נדרש PV":"ממתין ל-PV"}</span></h3><div class="grid">
+  <section class="blk"><h3>נתוני הזמנה וחשמל <span class="chip" style="--c:${r.pvApproved||isUpg(r)?"var(--ok)":"var(--g1)"}">${r.pvApproved?"PV מאושר "+(r.pvAt?fmtD(r.pvAt):"")+(r.pvBy?" · לפי "+r.pvBy:""):isUpg(r)?"שדרוג – לא נדרש PV":"ממתין ל-PV"}</span></h3><div class="grid">
     <div class="full">${off?whenBtns(r):""}</div>
     <label class="f full">סוג הזמנה<select data-ordertype ${off&&w?"":"disabled"}><option value="new" ${isUpg(r)?"":"selected"}>התקנה חדשה – נדרשים אישור PV ומספר מונה</option><option value="upgrade" ${isUpg(r)?"selected":""}>שדרוג / תוספת למערכת קיימת – ללא PV וללא מונה</option></select></label>
     ${fld("meterNumber","מספר מונה שעליו נרשמה ההזמנה",r,{office:1,ltr:1})}
@@ -1406,7 +1416,7 @@ document.addEventListener("click",async e=>{
   const bj=t.closest("[data-bjump]");if(bj){bJump(bj.dataset.bjump,!!bj.dataset.ex);return;}
   const bvw=t.closest("[data-bview]");if(bvw){bView=bvw.dataset.bview;bSave();renderBoard();return;}
   if(t.closest("[data-btoggle]")){bOpen=!bOpen;bSave();renderBoard();return;}
-  const bgr=t.closest("[data-bgrp]");if(bgr){const k=bgr.dataset.bgrp;bGrp[k]=bGrp[k]?0:1;bSave();renderBoard();return;}
+  const bgr=t.closest("[data-bgrp]");if(bgr){const k=bgr.dataset.bgrp;bGrp[k]=(k==="inprogress"?bGrp[k]!==0:bGrp[k])?0:1;bSave();renderBoard();return;}
   const bc=t.closest("[data-bcol]");if(bc){showBMenu(bc.dataset.bcol,bc);return;}
   const bso=t.closest("[data-bsort]");if(bso){bSort={k:bso.dataset.k,dir:+bso.dataset.bsort};bMenuK=null;renderBoard();return;}
   const bfi=t.closest("[data-bfilt]");if(bfi){const k=bfi.dataset.k,v=bfi.dataset.bfilt;bFilt[k]=v==="__all"||bFilt[k]===v?null:v;bMenuK=null;renderBoard();return;}
@@ -1422,6 +1432,7 @@ document.addEventListener("click",async e=>{
   const km=t.closest("[data-kwm]");if(km){const [y,m]=km.dataset.kwm.split("-");bMonth=new Date(+y,+m-1,1);renderBoard();return;}
   const ob=t.closest("[data-opsbell]");if(ob){opsBell(ob);return;}
   const fo=t.closest("[data-fol]");if(fo){setFol(fo.dataset.iid,fo.dataset.fol,!!fo.dataset.v);return;}
+  const ff=t.closest("[data-folf]");if(ff){folF=ff.dataset.folf;renderFollow();return;}
   if(t.closest("[data-foltoggle]")){folShow=!folShow;try{localStorage.setItem("hz_folShow",folShow?"1":"0");}catch(_){}renderFollow();return;}
   const ib=t.closest("[data-inst]");if(ib){showInstall(ib.dataset.inst);return;}
   if(t.closest("[data-closedoc]")||t===$("docDlg")){closeDoc();return;}
@@ -1488,8 +1499,8 @@ document.addEventListener("click",async e=>{
   const pd=t.closest("[data-prod]");if(pd&&isOffice()){const r=rows.find(x=>x.id===openId),v=pd.dataset.prod==="true";await patch(openId,{hasProdMeter:r&&r.hasProdMeter===v?null:v});return;}
   if(t.closest("[data-prinow]")){await askPriority(openId);return;}
   if(t.closest("[data-mzmake]")&&isOffice()){const r=rows.find(x=>x.id===openId);if(r&&!mzBusy)await merkazToField(r,true);return;}
-  if(t.closest("[data-pvok]")){await patch(openId,{pvApproved:true,pvAt:now()});const r=rows.find(x=>x.id===openId);await notify("pvman_"+openId+"_"+now(),{type:"pv",to:"anna",clientId:openId,text:"PV סומן כמאושר ל"+(r?.name||"")+" – אפשר להעביר לקבלן",read:true});return;}
-  if(t.closest("[data-pvundo]")){await patch(openId,{pvApproved:false,pvAt:null});return;}
+  if(t.closest("[data-pvok]")){await patch(openId,{pvApproved:true,pvAt:now(),pvOff:null});const r=rows.find(x=>x.id===openId);await notify("pvman_"+openId+"_"+now(),{type:"pv",to:"anna",clientId:openId,text:"PV סומן כמאושר ל"+(r?.name||"")+" – אפשר להעביר לקבלן",read:true});return;}
+  if(t.closest("[data-pvundo]")){await patch(openId,{pvApproved:false,pvAt:null,pvOff:now()});return;}
   const up=t.closest("[data-up]");if(up&&assets){const k=up.dataset.up,r=rows.find(x=>x.id===openId),id=openId;
     const key={pvFile:"pv",agreementFile:"ag",layout:"lay",measureFile:"mf"}[k]+id;
     const meta=k==="layout"?{panels:($("nlPanels")||{}).value||"",kw:($("nlKw")||{}).value||"",note:($("nlNote")||{}).value||""}:null;
@@ -1661,7 +1672,7 @@ function begin(){
   stageF="all";$("loadNote").hidden=false;$("loadNote").textContent="טוען את התיקים…";fdLoad();
   $("roNote").hidden=canWrite!==false;renderAll();
   const all=s=>s.docs.map(x=>({id:x.id,...x.data(),_v:x.version})),on=(q,f)=>subs.push(q.onSnapshot(f));
-  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s);rows=allRows.filter(r=>!r.removedAt);$("loadNote").hidden=true;renderSoon("clients");if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();setTimeout(()=>{merkazQueue();constructorQueue();fdRetry();},2500);});
+  on(db.collection("clients").orderBy("order"),s=>{allRows=all(s).map(pvFix);rows=allRows.filter(r=>!r.removedAt);$("loadNote").hidden=true;renderSoon("clients");if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();setTimeout(()=>{merkazQueue();constructorQueue();fdRetry();},2500);});
   if(officeRole()){
     on(db.doc("settings/main"),s=>{settings=s.exists?{...s.data()}:{};});
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon("inbox");autoMatch();});
