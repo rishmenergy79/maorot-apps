@@ -3,7 +3,6 @@ if(window.top!==window.self){document.documentElement.innerHTML="";throw new Err
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-const safeUrl=u=>/^https:\/\//i.test(String(u||"").trim())?String(u).trim():"";
 const STAGES=[
  {k:"new",l:"ממתין ל-PV",c:"var(--g1)"},
  {k:"ready",l:"מוכן לקבלן",c:"var(--g3)"},
@@ -24,10 +23,12 @@ let panel="office",stageF="all",openId=null,busy={};
 try{panel=localStorage.getItem("hz_panel")||"";}catch(_){}
 
 const now=()=>Date.now();
-// a crash on this device goes to the server (5 a session at most), so it is not lost on someone's phone
-let errN=0;const logErr=(m,place)=>{try{if(errN>=5||!window.HZ||!HZ.logError||!role)return;errN++;HZ.logError(m,place,($("ver")||{}).textContent||"");}catch(_){}};
+// a fault on this device goes to the server (each one once, 20 a session at most), so it is not lost on someone's phone
+let errN=0;const errSeen=new Set(),logErr=(m,place)=>{try{const k=place+"|"+String(m).slice(0,120);if(errN>=20||errSeen.has(k)||!window.HZ||!HZ.logError||!role)return;errN++;errSeen.add(k);HZ.logError(m,place,($("ver")||{}).textContent||"");}catch(_){}};
 addEventListener("error",e=>logErr((e.error&&e.error.stack)||((e.message||"")+(e.lineno?" @"+e.lineno+":"+e.colno:"")),"window"));
 addEventListener("unhandledrejection",e=>{const x=e.reason;if(x&&(x.code==="conflict"||x.code==="permission_denied"))return;logErr((x&&(x.stack||x.message))||String(x),"promise");});
+// a save, a file or a message that did not get through: what failed and why, never the content
+const why=e=>((e&&e.code)||"")+" "+String(e&&(e.msg||e.message)||e||"").slice(0,200)+(navigator.onLine===false?" (offline)":"");
 const fmtD=ts=>{if(!ts)return"";const d=new Date(ts);return d.getDate()+"."+(d.getMonth()+1)+"."+String(d.getFullYear()).slice(2);};
 const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const parseIso=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||"");return m?new Date(+m[1],+m[2]-1,+m[3]):null;};
@@ -131,23 +132,23 @@ async function assignPv(item,rid){
     await notify("pv_"+item.id,{type:"pv",to:"anna",clientId:rid,text:"התקבל אישור PV ל"+(r.name||"לקוח")+" – אפשר להעביר לקבלן להצבה"});
   }
 }
-let autoBusy=false;
+let autoBusy=false;const autoN={}; // an automatic match that was not saved is tried 3 times, not for ever
 async function autoMatch(){
   if(autoBusy||!W()||!isOffice())return;autoBusy=true;
-  try{for(const it of inbox.filter(x=>!x.matched&&!x.dismissed)){
+  try{for(const it of inbox.filter(x=>!x.matched&&!x.dismissed&&!(autoN[x.id]>=3))){
     const c=cands(it);
-    if(c.length&&!isUpg(c[0].r)&&c[0].s>=1&&(!c[1]||c[0].s-c[1].s>=.5))await assignPv(it,c[0].r.id);
+    if(c.length&&!isUpg(c[0].r)&&c[0].s>=1&&(!c[1]||c[0].s-c[1].s>=.5)){autoN[it.id]=(autoN[it.id]||0)+1;await assignPv(it,c[0].r.id);}
   }}finally{autoBusy=false;}
 }
-async function notify(id,data){try{await db.collection("notifications").doc(id).set({read:false,sentAt:null,at:now(),...data});}catch(_){}}
+async function notify(id,data){try{await db.collection("notifications").doc(id).set({read:false,sentAt:null,at:now(),...data});}catch(e){logErr(why(e),"notify "+(data&&data.type||""));}}
 
 /* ---------- writes ---------- */
 function toast(t,ok){let e=document.getElementById("toastBox");if(!e){e=document.createElement("div");e.id="toastBox";e.setAttribute("role","status");e.style.cssText="position:fixed;bottom:18px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:#d32f2f;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25)";document.body.appendChild(e);}e.style.background=ok?"#15803d":"#d32f2f";e.textContent=t;e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>{e.hidden=true;},4000);}
 async function patch(id,data,quiet){
   try{await db.collection("clients").doc(id).update({...data,updatedAt:now()});return true;}
-  catch(err){if(!quiet||err&&err.code==="permission_denied")toast(err&&err.code==="permission_denied"?"אין הרשאה לעדכן את השדה הזה":navigator.onLine===false?"אין קליטה – השינוי לא נשמר. נסו שוב כשהקליטה תחזור":"השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}
+  catch(err){logErr(why(err),"save "+Object.keys(data).slice(0,4).join(","));if(!quiet||err&&err.code==="permission_denied")toast(err&&err.code==="permission_denied"?"אין הרשאה לעדכן את השדה הזה":navigator.onLine===false?"אין קליטה – השינוי לא נשמר. נסו שוב כשהקליטה תחזור":"השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}
 }
-async function append(id,field,item){try{await db.doc("clients/"+id).append({[field]:[item],updatedAt:now()});return true;}catch(_){toast("השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}}
+async function append(id,field,item){try{await db.doc("clients/"+id).append({[field]:[item],updatedAt:now()});return true;}catch(e){logErr(why(e),"append "+field);toast("השמירה נכשלה – בדקו את החיבור ונסו שוב");return false;}}
 const TYPES={"pdf":"application/pdf","jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png","webp":"image/webp","gif":"image/gif","heic":"image/heic","heif":"image/heif","doc":"application/msword","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","xls":"application/vnd.ms-excel","xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","dwg":"application/octet-stream","dxf":"application/octet-stream","skp":"application/octet-stream","zip":"application/zip","txt":"text/plain","csv":"text/csv"};
 const DOCS=".pdf,image/*,.doc,.docx,.xls,.xlsx,.dwg,.dxf,.skp,.zip,.txt,.csv";
 let pickCb=null;
@@ -157,7 +158,7 @@ async function upload(file,imgOnly){
   const type=TYPES[(file.name.split(".").pop()||"").toLowerCase()]||file.type;
   if(!Object.values(TYPES).includes(type)||(imgOnly&&!/^image\//.test(type)))throw{msg:imgOnly?"אפשר לצרף רק תמונה":"סוג הקובץ לא נתמך. אפשר: PDF, תמונה, Word, Excel, DWG, ZIP"};
   if(file.size>50*1024*1024)throw{msg:"הקובץ גדול מדי (עד 50MB)"};
-  const res=await assets.upload(file,{type});
+  let res;try{res=await assets.upload(file,{type});}catch(e){logErr(why(e)+" "+type+" "+Math.round(file.size/1024)+"KB","upload");throw e;}
   return{id:res.id,name:file.name,type:res.type||type,size:res.sizeBytes||file.size,at:now()};
 }
 async function withBusy(key,fn){busy[key]=true;renderFile();try{await fn();}catch(e){busy[key+"_err"]=(e&&e.msg)||"ההעלאה נכשלה, נסו שוב";}busy[key]=false;renderFile();setTimeout(()=>{delete busy[key+"_err"];},6000);}
@@ -502,7 +503,7 @@ function showInstall(id,pre){
     <label class="f">הספק מוערך (קו״ט)<input id="iKw" inputmode="decimal" value="${esc(i.kw||"")}" ${ro}></label>
     <label class="f">סוג פאנל<input id="iPanel" value="${esc(i.panel||"")}" ${ro}></label>
     <label class="f">סוג ממיר<input id="iInv" value="${esc(i.inverter||"")}" ${ro}></label>
-    <label class="f">ביתי / מסחרי / חקלאי<select id="iSite" ${w?"":"disabled"}><option value="">${(()=>{const a=siteOf({...i,siteType:""}).v;return a?"אוטומטי – "+a:"לא נקבע";})()}</option>${SITE.map(x=>`<option ${x===i.siteType?"selected":""}>${x}</option>`).join("")}</select></label>
+    <label class="f">ביתי / מסחרי / חקלאי<select id="iSite" ${w?"":"disabled"}><option value="">${(()=>{const a=siteOf({...i,siteType:""}).v;return a?"אוטומטי – "+esc(a):"לא נקבע";})()}</option>${SITE.map(x=>`<option ${x===i.siteType?"selected":""}>${x}</option>`).join("")}</select></label>
     <label class="f">מתקין<input id="iInst" value="${esc(i.installer||"")}" list="iInstL" ${ro}></label>
     <label class="f">סטטוס<select id="iStatus" ${w?"":"disabled"}>${IST.map(([k,l])=>`<option value="${k}" ${k===(i.status||"planned")?"selected":""}>${l}</option>`).join("")}</select></label>
     ${id?`<div class="full folm" id="iFol" data-iid="${esc(id)}" hidden></div>`:""}
@@ -690,7 +691,7 @@ function renderFile(){
     ${fld("roofGeo","נ״צ או כתובת לניווט",r,{ltr:1,ph:"31.668, 34.571",fieldEdit:1})}
     ${fld("roof","סוג גג",r,{select:ROOF,fieldEdit:1})}${off?fld("measurer","נשלח למדידה אצל",r,{office:1}):""}
     ${off?`<label class="f">אופי הפרויקט<select data-f="structure" ${W()?"":"disabled"}><option value="">${(()=>{const a=projOf({...r,structure:""});return a?"מפריוריטי – "+esc(a):"לא נקבע";})()}</option>${STRUCT.map(x=>`<option ${x===r.structure?"selected":""}>${x}</option>`).join("")}${r.structure&&!STRUCT.includes(r.structure)?`<option selected>${esc(r.structure)}</option>`:""}</select></label>`:""}
-    ${off?`<label class="f">ביתי / מסחרי / חקלאי<select data-f="siteClass" ${W()?"":"disabled"}><option value="">${(()=>{const a=clsOf({...r,siteClass:""}).v;return a?"אוטומטי – "+a:"לא ידוע (חסר אופי הפרויקט)";})()}</option>${SITE.map(x=>`<option ${x===r.siteClass?"selected":""}>${x}</option>`).join("")}</select></label>`:""}
+    ${off?`<label class="f">ביתי / מסחרי / חקלאי<select data-f="siteClass" ${W()?"":"disabled"}><option value="">${(()=>{const a=clsOf({...r,siteClass:""}).v;return a?"אוטומטי – "+esc(a):"לא ידוע (חסר אופי הפרויקט)";})()}</option>${SITE.map(x=>`<option ${x===r.siteClass?"selected":""}>${x}</option>`).join("")}</select></label>`:""}
     ${off?fld("notes","הערות משרד (השטח לא רואה)",r,{full:1,area:1,office:1}):""}
     ${off||r.fieldNote?fld("fieldNote",off?"הערה לשטח (מוצגת בפאנל השטח)":"הערה מהמשרד",r,{full:1,area:1,office:1}):""}
   </div><div class="linkrow">${map?`<a href="${esc(map)}" target="_blank" rel="noopener">📍 מפה</a>`:""}${nav?`<a href="${esc(nav)}" target="_blank" rel="noopener">🚗 ניווט בוויז</a>`:""}${r.phone&&telHref(r.phone)?`<a href="${telHref(r.phone)}" dir="ltr">${esc(r.phone)}</a>`:""}</div></section>
@@ -798,13 +799,15 @@ function fdSave(){try{const keep={};for(const [id,d] of Object.entries(FD))if(d.
 function fdLoad(){try{const x=JSON.parse(localStorage.getItem(FDK())||"{}");for(const [id,d] of Object.entries(x))FD[id]={ef:d.ef||{},pre:d.pre||{},photos:[],pending:d.pending||1};}catch(_){}}
 async function fdSend(r,what){const D=fdOf(r.id),up={};if(what!=="pre"&&Object.keys(D.ef).length)up.entryForm=efNow(r);if(what!=="ef"&&(Object.keys(D.pre).length))up.preRoof=preNow(r);
   if(!Object.keys(up).length)return true;const ok=await patch(r.id,up,true);
-  if(ok){if(D.pending){delete D.pending;fdSave();}}else{D.pending=now();fdSave();toast(navigator.onLine===false?"אין קליטה – הסימונים נשמרו בטלפון ויישלחו כשהקליטה תחזור":"השמירה נכשלה – הסימונים נשמרו בטלפון וננסה שוב");}
+  if(ok){if(D.pending){delete D.pending;fdSave();}delete D.n;delete D.next;}else{D.pending=now();fdSave();D.n=(D.n||0)+1;const w=Math.min(1800e3,30e3*2**(D.n-1));D.next=now()+w;fdPlan(w);if(D.n<3)toast(navigator.onLine===false?"אין קליטה – הסימונים נשמרו בטלפון ויישלחו כשהקליטה תחזור":"השמירה נכשלה – הסימונים נשמרו בטלפון וננסה שוב");}
   return ok;}
 const efSend=r=>fdSend(r,"ef"),preSend=r=>fdSend(r,"pre");
-let fdBusy=false;
-async function fdRetry(){if(fdBusy||!db||!W()||navigator.onLine===false)return;fdBusy=true;
-  try{for(const [id,d] of Object.entries(FD)){if(!d.pending)continue;const r=rows.find(x=>x.id===id);if(r)await fdSend(r);}}finally{fdBusy=false;}}
-addEventListener("online",()=>setTimeout(fdRetry,1500));
+let fdBusy=false,fdT=null;
+// a failed sending is tried again after half a minute, then 1, 2, 4… up to half an hour; at once when the signal is back
+function fdPlan(w){if(fdT)return;fdT=setTimeout(()=>{fdT=null;fdRetry();},w+500);}
+async function fdRetry(all){if(fdBusy||!db||!W()||navigator.onLine===false)return;fdBusy=true;
+  try{for(const [id,d] of Object.entries(FD)){if(!d.pending)continue;if(!all&&d.next>now()){fdPlan(d.next-now());continue;}const r=rows.find(x=>x.id===id);if(r)await fdSend(r);}}finally{fdBusy=false;}}
+addEventListener("online",()=>setTimeout(()=>fdRetry(true),1500));
 function chkPhotos(r,k){const ef=efNow(r),rep=(r.reportPhotos||[]).filter(p=>p&&p.id&&p.item===k);
   return k==="panel"?[...efPhList(ef,"panelPhotos"),...rep]:k==="meter"?[...efPhList(ef,"meterPhoto"),...rep]:k==="prod"?efPhList(ef,"prodMeterPhoto"):rep;}
 function siteMissing(r){const P=preNow(r),ef=efNow(r),m=[],U=isUpg(r),left=CHECK.filter(([k])=>!(P.items||{})[k]).length;
@@ -1347,11 +1350,14 @@ function showAccount(){
   renderDevice("devBox");
 }
 const iPhone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+// Android and computer: the browser hands over its install question, and the button uses it. iPhone has no such question
+let instAsk=null;const reDev=()=>{for(const b of["devBox","devOffer"])if($(b))renderDevice(b);};
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();instAsk=e;reDev();});addEventListener("appinstalled",()=>{instAsk=null;reDev();});
 async function renderDevice(box){
   const [bo,ps]=await Promise.all([HZ.bio.ok(),HZ.push.current().catch(()=>null)]);if(!$(box))return;
   const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOk=HZ.push.ok(),pOn=!!(ps&&Notification.permission==="granted"),who=officeRole()?"כשקבלן מחזיר תיק או מבקש פרטי קשר":"כשנכנסת עבודה חדשה או שיש בה שינוי";
-  const row=(t,h,k,on,can)=>`<div class="devrow"><div class="t"><b>${t}</b><span class="hint">${h}</span></div>${can?`<button class="btn sm ${on?"":"ok"}" type="button" data-dev="${k}" data-on="${on?1:""}" data-box="${box}">${on?"כיבוי":"הפעלה"}</button>`:""}</div>`;
-  $(box).innerHTML=row("התראות במכשיר הזה",pOn?"פועלות – "+who:pOk?(Notification.permission==="denied"?"חסומות בהגדרות הדפדפן. יש לאפשר התראות לאתר הזה ולנסות שוב":"הודעה קופצת "+who):iPhone&&!standalone?"באייפון צריך קודם להוסיף את האפליקציה למסך הבית: שיתוף ← הוספה למסך הבית, ולפתוח אותה משם":"הדפדפן הזה לא תומך בהתראות","push",pOn,pOk&&Notification.permission!=="denied")
+  const row=(t,h,k,on,can)=>`<div class="devrow"><div class="t"><b>${t}</b><span class="hint">${h}</span></div>${can?`<button class="btn sm ${on?"":"ok"}" type="button" data-dev="${k}" data-on="${on?1:""}" data-box="${box}">${on?"כיבוי":k==="install"?"התקנה":"הפעלה"}</button>`:""}</div>`;
+  $(box).innerHTML=(standalone?"":row("התקנה כאפליקציה",instAsk?"סמל במסך הבית, נפתחת במסך מלא":iPhone?"בספארי: שיתוף ← הוספה למסך הבית, ולפתוח משם":"בתפריט הדפדפן (⋮): התקנת האפליקציה / הוספה למסך הבית","install",false,!!instAsk))+row("התראות במכשיר הזה",pOn?"פועלות – "+who:pOk?(Notification.permission==="denied"?"חסומות בהגדרות הדפדפן. יש לאפשר התראות לאתר הזה ולנסות שוב":"הודעה קופצת "+who):iPhone&&!standalone?"באייפון צריך קודם להוסיף את האפליקציה למסך הבית: שיתוף ← הוספה למסך הבית, ולפתוח אותה משם":"הדפדפן הזה לא תומך בהתראות","push",pOn,pOk&&Notification.permission!=="denied")
     +(pOn?`<button class="btn sm" type="button" data-devtest style="margin-top:6px">שליחת התראת ניסיון</button>`:"")
     +row("כניסה עם טביעת אצבע או זיהוי פנים",bOn?"פועלת במכשיר הזה":bo?"במקום להקליד סיסמה בכל כניסה, במכשיר הזה בלבד":"במכשיר הזה לא מוגדר אמצעי זיהוי ביומטרי","bio",bOn,bo||bOn)+(bOn?`<button class="btn sm" type="button" id="acLock" style="margin-top:6px">נעילת האפליקציה עכשיו</button>`:"")+`<p class="hint" data-devmsg role="status"></p>`;
 }
@@ -1359,10 +1365,11 @@ document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-dev],[data-devtest]");if(!t)return;const box=t.closest("#devBox,#devOffer"),say=x=>{const m=box&&box.querySelector("[data-devmsg]");if(m)m.textContent=x;};t.disabled=true;
   try{
     if(t.hasAttribute("data-devtest")){const r=await HZ.push.test();say(r.sent?"נשלחה התראת ניסיון":"ההתראה לא נשלחה. לכבות ולהפעיל שוב");t.disabled=false;return;}
+    if(t.dataset.dev==="install"){const a=instAsk;instAsk=null;if(a){await a.prompt();await a.userChoice.catch(()=>{});}await renderDevice(t.dataset.box);return;}
     if(t.dataset.dev==="push"){if(t.dataset.on)await HZ.push.off();else if(await HZ.push.on()!=="on"){await renderDevice(t.dataset.box);return;}}
     else if(t.dataset.on)HZ.bio.off();else await HZ.bio.on({id:me.id,name:myNm,login:me.login});
     await renderDevice(t.dataset.box);
-  }catch(er){t.disabled=false;say(er&&er.name==="NotAllowedError"?"הפעולה בוטלה":"ההפעלה נכשלה, נסו שוב");}
+  }catch(er){t.disabled=false;if(!er||er.name!=="NotAllowedError")logErr(why(er),"device "+(t.dataset.dev||"test"));say(er&&er.name==="NotAllowedError"?"הפעולה בוטלה":"ההפעלה נכשלה, נסו שוב");}
 });
 // asked once on every device, whoever signs in later; the choice itself is kept by HZ.push / HZ.bio
 async function offerDevice(){try{if(localStorage.getItem("hz_devAsked"))return;}catch(_){return;}
@@ -1375,6 +1382,15 @@ async function saveMyPassword(p){
   const e=await HZ.setPassword(a);m.textContent=e?(/different|same/i.test(e.message)?"צריך לבחור סיסמה שונה מהקודמת":"ההחלפה נכשלה, נסו שוב"):"הסיסמה הוחלפה";return !e;
 }
 let conTplDraft=null;const conTplOk=()=>!!((settings.constructorTemplate&&settings.constructorTemplate.id)||conTplDraft);
+// what may stop the system without anyone noticing: space, backup, messages, faults
+async function drawHealth(){let h;try{h=await HZ.health();}catch(_){if($("sHealth"))$("sHealth").textContent="לא ניתן לבדוק כרגע";return;}
+  const b=$("sHealth");if(!b)return;const day=864e5,bk=+h.backupAt||0,old=bk?Math.floor((now()-bk)/day):null,last=Date.parse(h.bellLast||"")||0;
+  const L=[[h.filesMb<850,`מקום לקבצים: ${h.filesMb} מתוך 1,024 מגה`],[h.dbMb<400,`מסד נתונים: ${h.dbMb} מתוך 500 מגה`],
+    [bk&&old<=4,bk?`גיבוי אחרון: ${fmtD(bk)}`:"גיבוי: עוד לא נרשם גיבוי"],
+    [!h.pushStuck&&!h.bellBad&&now()-last<36e5,h.pushStuck?`${h.pushStuck} התראות ממתינות ולא יצאו`:h.bellBad||now()-last>=36e5?"מנגנון ההתראות לא רץ כסדרו":"התראות: יוצאות כסדרן"],
+    [!h.errors24,h.errors24?`${h.errors24} תקלות נרשמו ב-24 השעות האחרונות`:"אין תקלות ב-24 השעות האחרונות"],
+    [!(h.noPush||[]).length,(h.noPush||[]).length?"בלי התראות פעילות: "+h.noPush.join(", "):"לכולם יש מכשיר עם התראות"]];
+  b.innerHTML=L.map(([ok,t])=>`<div class="hl ${ok?"":"no"}">${esc(t)}</div>`).join("");}
 function showSettings(){conTplDraft=null;
   mini(`<div class="shead"><h2>הגדרות</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
   <div class="grid">
@@ -1388,8 +1404,9 @@ function showSettings(){conTplDraft=null;
       <div class="linkrow">${settings.constructorTemplate&&settings.constructorTemplate.id?fileLink(settings.constructorTemplate,"טופס ריק חתום"):'<span class="tag miss">טרם צורף טופס ריק חתום</span>'}${role==="manager"?`<button class="btn sm" type="button" id="sConTpl">${settings.constructorTemplate?"החלפת הטופס":"📎 צירוף טופס ריק חתום"}</button><span class="hint" id="sConTplL"></span>`:""}</div>
       <label class="ck ${CON_ENABLED&&conTplOk()?"":"off"}" style="margin-top:8px"><input type="checkbox" id="sConAuto" ${settings.constructorAuto?"checked":""} ${CON_ENABLED&&conTplOk()&&role==="manager"?"":"disabled"}> מצב שליחה אוטומטית – דוח קונסטרוקטור</label>
       <p class="hint" style="margin:4px 0 0">${CON_ENABLED?(conTplOk()?"רק נדב יכול להפעיל או לכבות.":"כבוי. יופעל אחרי צירוף הטופס החתום."):"האפשרות עוד לא פעילה – תופעל בהוראת נדב."} המיילים עצמם יוצאים רק כששליחת המיילים בסבב הסנכרון פעילה.</p></div>
-  </div>${role==="manager"?`<div class="conbox" style="margin-top:12px"><b>תקלות אחרונות במכשירים</b> <button class="btn sm" type="button" id="sErr">הצגה</button><div id="sErrL"></div></div>`:""}
+  </div>${role==="manager"?`<div class="conbox" style="margin-top:12px"><b>מצב המערכת</b><div id="sHealth" class="hint">בודק…</div></div><div class="conbox" style="margin-top:12px"><b>תקלות אחרונות במכשירים</b> <button class="btn sm" type="button" id="sErr">הצגה</button><div id="sErrL"></div></div>`:""}
   <div class="actions"><span></span><button class="btn primary" type="button" id="sSave">שמירה</button></div>`);
+  if($("sHealth"))drawHealth();
   if($("sErr"))$("sErr").onclick=async()=>{const L=$("sErrL");L.textContent="טוען…";try{const e=await HZ.errorsRecent();L.innerHTML=e.length?`<ul class="elog" style="list-style:none;padding:0;margin:6px 0 0">${e.map(x=>`<li><b>${fmtD(Date.parse(x.at))} ${new Date(x.at).toTimeString().slice(0,5)}</b> · ${esc(x.name||"")} (${esc(x.role||"")}) · ${esc(x.place||"")} · ${esc(x.ver||"")}<br><span dir="ltr" style="font-size:12px;overflow-wrap:anywhere">${esc(String(x.msg).slice(0,240))}</span></li>`).join("")}</ul>`:'<p class="hint">אין תקלות ב-60 הימים האחרונים.</p>';}catch(_){L.textContent="לא ניתן לטעון כרגע";}};
   if($("sConTpl"))$("sConTpl").onclick=()=>pick(".pdf,image/*,.doc,.docx",async f=>{$("sConTplL").textContent="מעלה…";try{conTplDraft=await upload(f);$("sConTplL").textContent=f.name+" – יישמר בלחיצה על שמירה";const c=$("sConAuto");if(c&&role==="manager"&&CON_ENABLED)c.disabled=false;}catch(er){$("sConTplL").textContent=(er&&er.msg)||"ההעלאה נכשלה";}});
 }
@@ -1616,7 +1633,6 @@ $("pvSave").addEventListener("click",async()=>{if(!strokes.length){msg("לא ס�
   $("pvSave").disabled=false;});
 
 /* ---------- start ---------- */
-let wired=false;
 async function start(){
   if("serviceWorker"in navigator){const sw=navigator.serviceWorker;let had=!!sw.controller,seen=Date.now();
     sw.addEventListener("controllerchange",()=>{if(had)freshen();had=true;});

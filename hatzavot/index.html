@@ -70,7 +70,7 @@ h1{font-family:var(--f-display);font-weight:700;font-size:26px;margin:12px 0 2px
     </div>
     <h1 style="display:flex;align-items:center;gap:10px"><img src="icons/icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,.18)">הצבות וכניסה לפרוייקט</h1>
     <p class="sub" id="subLine">תיק הכנה להצבה לכל לקוח, מהקליטה בוואטסאפ ועד כניסה לביצוע</p>
-    <p class="ver" id="ver">גרסה 2.19 · 28.12.2026</p>
+    <p class="ver" id="ver">גרסה 2.20 · 28.12.2026</p>
     <div class="pipe" id="pipe"></div>
   </div>
 </section>
@@ -178,7 +178,7 @@ label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-siz
   <div class="status" id="loadNote">טוען את התיקים…</div>
 
   <div id="officeView">
-    <h2 class="sec-h" id="boardH">לוח כניסות לביצוע והתקנות <small id="bLbl"></small>
+    <h2 class="sec-h">לוח כניסות לביצוע והתקנות <small id="bLbl"></small>
       <span class="calnav"><button class="btn sm" type="button" id="bPrev">→ חודש קודם</button><button class="btn sm" type="button" id="bNow">החודש</button><button class="btn sm" type="button" id="bNext">חודש הבא ←</button><button class="btn sm primary" type="button" id="bAdd" hidden>+ התקנה</button></span></h2>
     <div class="kwbox" id="bKw"></div>
     <div class="blegend" id="bLegend" role="group" aria-label="סטטוסים – לחיצה מציגה את כל ההתקנות בסטטוס"></div>
@@ -190,14 +190,14 @@ label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-siz
     <div id="bTable"></div>
     <h2 class="sec-h" id="apprH" hidden>מוכן להתקנה <small id="apprSum"></small></h2>
     <div class="alerts rrows" id="apprList" hidden></div>
-    <h2 class="sec-h" id="readyH">מוכן למסירה <small id="readySum"></small>
+    <h2 class="sec-h">מוכן למסירה <small id="readySum"></small>
       <span class="calnav" id="readyCtl" hidden><span id="readyViews" class="rviews" role="group" aria-label="תצוגת הרשימה"><button class="btn sm" type="button" data-rview="rows" aria-pressed="true">שורות</button><button class="btn sm" type="button" data-rview="cards" aria-pressed="false">פאנלים</button></span><button class="btn sm" type="button" id="readyToggle" aria-expanded="true" aria-controls="readyList">צמצום ▴</button></span></h2>
     <div class="selbar" id="readyBar" hidden></div>
     <div class="alerts" id="readyList"></div>
     <h2 class="sec-h">דורש טיפול <small id="alertSum"></small><span class="calnav"><button class="btn sm" type="button" id="alertToggle" aria-expanded="false">הרחבה ▾</button></span></h2>
     <div class="alerts" id="alerts"></div>
     <h2 class="sec-h" id="inboxH">הזמנות PV בלי תיק <small id="inboxSum"></small>
-      <span class="calnav" id="inboxTabs"><button class="btn sm" type="button" data-itab="new" aria-pressed="true">ממתינות</button><button class="btn sm" type="button" data-itab="sent" aria-pressed="false">נשלחו למדידה</button></span></h2>
+      <span class="calnav"><button class="btn sm" type="button" data-itab="new" aria-pressed="true">ממתינות</button><button class="btn sm" type="button" data-itab="sent" aria-pressed="false">נשלחו למדידה</button></span></h2>
     <div class="selbar" id="inboxBar" hidden></div>
     <div class="alerts" id="inboxList"></div>
   </div>
@@ -349,6 +349,7 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 :root[data-theme="dark"] .fcard.notel{background:#2a3142;color:#b6bdca;border-color:#3b4458}
 .telin{font:inherit;font-size:16px;width:9.5em;min-height:36px;border:1px solid var(--line);border-radius:9px;background:var(--field);color:var(--fg);padding:4px 8px}
 .pwbox{position:relative;display:block}.pwbox input{padding-inline-end:10px;padding-left:10px;padding-right:54px;width:100%}.pwbox button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:8px;display:grid;place-items:center}.pwbox button[aria-pressed="true"]{color:var(--blue)}
+.hl{margin-top:4px}.hl::before{content:"✓";color:var(--ok);font-weight:800;margin-inline-end:6px}.hl.no{color:var(--bad);font-weight:700}.hl.no::before{content:"!";color:var(--bad)}
 .devrow{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px}.devrow .t{flex:1}.devrow b{display:block}
 .f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .f3 .btn,.f2 .btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:50px;padding:6px;white-space:normal;text-align:center;line-height:1.25}
@@ -425,7 +426,7 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
-<script defer src="backend.js?v=c1691a52cb"></script>
-<script defer src="app.js?v=8aae7a39b3"></script>
+<script defer src="backend.js?v=68ad3af0ea"></script>
+<script defer src="app.js?v=995aeccf09"></script>
 </body>
 </html>
