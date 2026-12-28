@@ -70,7 +70,7 @@ h1{font-family:var(--f-display);font-weight:700;font-size:26px;margin:12px 0 2px
     </div>
     <h1 style="display:flex;align-items:center;gap:10px"><img src="icons/icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,.18)">הצבות וכניסה לפרוייקט</h1>
     <p class="sub" id="subLine">תיק הכנה להצבה לכל לקוח, מהקליטה בוואטסאפ ועד כניסה לביצוע</p>
-    <p class="ver" id="ver">גרסה 2.14 · 27.12.2026</p>
+    <p class="ver" id="ver">גרסה 2.15 · 28.12.2026</p>
     <div class="pipe" id="pipe"></div>
   </div>
 </section>
@@ -199,8 +199,8 @@ label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-siz
     <div class="alerts" id="inboxList"></div>
   </div>
 
-  <h2 class="sec-h" id="listTitle">כל התיקים <small id="listSum"></small></h2>
-  <div class="clsbar" id="clsBar" role="group" aria-label="סינון ביתי / מסחרי" hidden></div>
+  <h2 class="sec-h" id="listTitle">כל התיקים <small id="listSum"></small><span class="calnav"><button class="btn sm" type="button" data-export="clients" id="xCliBtn" hidden>⬇ ייצוא לאקסל</button></span></h2>
+  <div class="clsbar" id="clsBar" role="group" aria-label="סינון לפי סוג אתר" hidden></div>
   <div class="list" id="list"></div>
 </main>
 
@@ -283,8 +283,12 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 .kwh b{font-size:28px;line-height:1.2;color:#15803d;font-variant-numeric:tabular-nums}.kwh small{font-size:15px}.kwy b{font-size:20px;color:var(--fg)}
 .kwh .kwm{color:var(--bad)}.kwm button{font:inherit;color:inherit;background:none;border:0;padding:2px 3px;text-decoration:underline;cursor:pointer}
 .kws{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
-.kws button{font:inherit;color:inherit;background:none;border:1px solid transparent;border-radius:8px;padding:4px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-height:92px;min-width:0}
-.kws b{font-size:13px;font-variant-numeric:tabular-nums}.kws i{display:block;width:60%;max-width:34px;background:#16a34a;border-radius:4px 4px 0 0}.kws span{font-size:12px;color:var(--muted)}
+.kwcs{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:4px 12px;margin-top:4px}.kwh .kwc{color:var(--fg);display:inline-flex;align-items:center;gap:5px}.kwh .kwc b{font-size:14px;color:var(--fg)}.kwc i{width:10px;height:10px;border-radius:3px;background:var(--c)}
+.kwt{overflow-x:auto;margin-top:8px}.kwt table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}.kwt th,.kwt td{padding:6px 8px;text-align:start;border-bottom:1px solid var(--line);white-space:nowrap}.kwt thead th{border-bottom:3px solid var(--c,var(--line))}.kwt small{color:var(--muted)}.kwt tfoot td,.kwt tfoot th{font-weight:700;background:var(--chip)}
+.xpick{display:flex;flex-wrap:wrap;gap:4px 18px}.xpick.c3{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));margin-top:8px}.xpick label,.xchk{display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer}.xpick input,.xchk input{width:20px;height:20px;flex:none}.xcols summary{cursor:pointer;min-height:30px}
+.stype.agri{background:#e2f6e8;color:#14612f}.ptype.agri{background:#e2f6e8;color:#14612f}
+.kws button{font:inherit;color:inherit;background:none;border:1px solid transparent;border-radius:8px;padding:4px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-height:112px;min-width:0}
+.kws b{font-size:13px;font-variant-numeric:tabular-nums}.kws i{display:flex;flex-direction:column;width:60%;max-width:34px;border-radius:4px 4px 0 0;overflow:hidden}.kws u{display:block;min-height:2px}.kws span{font-size:12px;color:var(--muted)}
 .kws button:hover{background:var(--chip)}.kws .now span{font-weight:800;color:var(--fg)}.kws [aria-pressed="true"]{border-color:#16a34a;background:var(--chip)}.kws button:focus-visible{outline:3px solid var(--sun)}
 @media (max-width:640px){.kws{grid-template-columns:repeat(6,minmax(0,1fr))}.kws button{min-height:84px}}
 .bbell{--c:#f7941d}.bnote{white-space:pre-wrap;overflow-wrap:anywhere;flex:1 1 160px}.yn2 .okb{background:#15803d;color:#fff;font-weight:700}
@@ -415,6 +419,6 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
 <script defer src="backend.js?v=c522d111b2"></script>
-<script defer src="app.js?v=ad2ad01d9b"></script>
+<script defer src="app.js?v=da2deb5eba"></script>
 </body>
 </html>
