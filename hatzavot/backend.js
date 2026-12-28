@@ -198,8 +198,14 @@
     try { const q = errQ(); q.push({ t: Date.now(), m: String(msg || "").slice(0, 460), p: place || "", v: ver || "" }); localStorage.setItem(EK, JSON.stringify(q.slice(-20))); } catch (_) {}
     if (navigator.onLine !== false) flushErr();
   }
+  // the tabs of the status workbook are kept apart from the documents: read only when needed, and only by the office
+  const xrpc = async (n, p) => { const { data, error } = await sb.rpc("hz_xl_" + n, p); if (error) throw fail(error); return data; };
+  const xl = { get: s => xrpc("get", { p_since: s || 0 }), edit: (id, c, was, v) => xrpc("edit", { p_id: id, p_col: c, p_was: was, p_val: v }), add: (t, v) => xrpc("add", { p_tab: t, p_vals: v }),
+    del: (id, on) => xrpc("del", { p_id: id, p_on: on }), link: (id, c) => xrpc("link", { p_id: id, p_client: c }), solve: (id, c, ours) => xrpc("solve", { p_id: id, p_col: c, p_ours: ours }),
+    history: t => xrpc("history", { p_tab: t }), editor: (u, on) => xrpc("editor", { p_user: u, p_on: !!on }),
+    import: (t, title, cols, rows, gone, done) => xrpc("import", { p_tab: t, p_title: title, p_cols: cols, p_rows: rows, p_gone: gone, p_done: done }) };
   window.HZ = {
-    push, bio,
+    xl, push, bio,
     db, assets, url, users, putFile, pull, prefetch, batch: write,
     bellUsers: async () => { const { data, error } = await sb.rpc("hz_bell_users"); if (error) throw fail(error); return Array.isArray(data) ? data : []; },
     async signIn(login, password) { const { error } = await sb.auth.signInWithPassword({ email: toEmail(login), password }); return error; },
