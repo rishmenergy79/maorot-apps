@@ -70,7 +70,7 @@ h1{font-family:var(--f-display);font-weight:700;font-size:26px;margin:12px 0 2px
     </div>
     <h1 style="display:flex;align-items:center;gap:10px"><img src="icons/icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,.18)">הצבות וכניסה לפרוייקט</h1>
     <p class="sub" id="subLine">תיק הכנה להצבה לכל לקוח, מהקליטה בוואטסאפ ועד כניסה לביצוע</p>
-    <p class="ver" id="ver">גרסה 2.16 · 28.12.2026</p>
+    <p class="ver" id="ver">גרסה 2.17 · 28.12.2026</p>
     <div class="pipe" id="pipe"></div>
   </div>
 </section>
@@ -149,7 +149,7 @@ body.locked .toolbar,body.locked main,body.locked .pipe,body.locked .hdr-actions
 .selbar [data-rsend],.selbar [data-autopri]{margin-inline-start:auto}
 .rck{width:22px;height:22px;flex:0 0 auto;accent-color:var(--blue);cursor:pointer}
 .alert.sel{outline:2px solid var(--blue);background:#eef4ff}
-#readyList[hidden],#readyViews[hidden],#readyCtl[hidden]{display:none}.rviews{display:inline-flex;gap:6px}
+#readyList[hidden],#readyViews[hidden],#readyCtl[hidden]{display:none}.rviews{display:inline-flex;gap:6px}#apprH[hidden],#apprList[hidden]{display:none}.apc{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700}.apc select{font:inherit;min-height:38px;border:1px solid var(--line);border-radius:9px;background:var(--chip);color:var(--fg);padding:4px 10px}
 .rrows{gap:4px}.rrows .rdyrow{padding:5px 10px;gap:8px;border-radius:9px}.rrows .rdyrow .linkrow{margin-top:0}.rrows .rdyrow .linkrow .hint{display:none}
 .rcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
 .rcards .rdyrow{position:relative;align-content:flex-start;padding:14px;border-inline-start-width:1px;border-top:5px solid var(--c)}
@@ -187,6 +187,8 @@ label.ck{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-siz
     <div class="bstat bfol" id="bFollow" hidden></div>
     <div class="mcal" id="bCal"></div>
     <div id="bTable"></div>
+    <h2 class="sec-h" id="apprH" hidden>מוכן להתקנה <small id="apprSum"></small></h2>
+    <div class="alerts rrows" id="apprList" hidden></div>
     <h2 class="sec-h" id="readyH">מוכן למסירה <small id="readySum"></small>
       <span class="calnav" id="readyCtl" hidden><span id="readyViews" class="rviews" role="group" aria-label="תצוגת הרשימה"><button class="btn sm" type="button" data-rview="rows" aria-pressed="true">שורות</button><button class="btn sm" type="button" data-rview="cards" aria-pressed="false">פאנלים</button></span><button class="btn sm" type="button" id="readyToggle" aria-expanded="true" aria-controls="readyList">צמצום ▴</button></span></h2>
     <div class="selbar" id="readyBar" hidden></div>
@@ -420,6 +422,6 @@ details.hist summary{cursor:pointer;font-weight:700;font-size:14px}
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
 <script defer src="backend.js?v=c1691a52cb"></script>
-<script defer src="app.js?v=9590f3b859"></script>
+<script defer src="app.js?v=c8bbd2e553"></script>
 </body>
 </html>
