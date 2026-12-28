@@ -385,11 +385,17 @@ function renderKw(){const box=$("bKw");if(!box)return;const y=bMonth.getFullYear
     <div class="kws">${M.map(q=>`<button type="button" data-kwm="${q.m}" aria-pressed="${q.m===cur}" class="${q.m===today?"now":""}" title="${q.n} ${y}: ${kwF(q.kw)} קו״ט, ${q.dc} התקנות שהסתיימו${KCAT.filter(c=>q.cat[c].n).map(c=>" · "+c+" "+kwF(q.cat[c].kw)).join("")}"><b>${q.kw?kwF(q.kw):"–"}</b><i style="height:${q.kw?Math.max(3,Math.round(q.kw/max*64)):0}px">${KCAT.filter(c=>q.cat[c].kw).map(c=>`<u style="flex:${q.cat[c].kw};background:${kcColor(c)}"></u>`).join("")}</i><span>${q.n}</span></button>`).join("")}</div>
     <div class="linkrow"><button class="btn sm" type="button" data-kwtab aria-expanded="${kwTab}">${kwTab?"הסתרת הטבלה ▴":"טבלה שנתית ▾"}</button><button class="btn sm" type="button" data-export="installs">⬇ ייצוא לאקסל</button></div>
     ${kwTab?`<div class="kwt"><table><thead><tr><th>חודש</th>${cols.map(c=>`<th style="--c:${kcColor(c)}">${c}</th>`).join("")}<th>סה״כ הותקן</th><th>התקנות</th><th>לא הסתיימו</th></tr></thead><tbody>${M.filter(q=>q.c).map(q=>`<tr><th>${q.n}</th>${cols.map(c=>`<td>${q.cat[c].n?`${kwF(q.cat[c].kw)} <small>(${q.cat[c].n})</small>`:"–"}</td>`).join("")}<td><b>${kwF(q.kw)}</b></td><td>${q.dc}</td><td>${q.oc?`${kwF(q.open)} <small>(${q.oc})</small>`:"–"}</td></tr>`).join("")}</tbody><tfoot><tr><th>סה״כ</th>${cols.map(c=>`<td>${kwF(yCat[c].kw)} <small>(${yCat[c].n})</small></td>`).join("")}<td><b>${kwF(yr)}</b></td><td>${yc}</td><td>${kwF(sum(q=>q.open))} <small>(${sum(q=>q.oc)})</small></td></tr></tfoot></table><p class="hint">קו״ט, ובסוגריים מספר ההתקנות. "הותקן" = סטטוס "התקנה הסתיימה".</p></div>`:""}`;}
+// ניווט צמוד ליומן: הרשימה מהחודש הראשון שיש בו התקנה ועד שנה קדימה. המסך נשאר במקום גם כשהסיכום שמעל היומן משנה גובה
+function renderPick(){const s=$("bPick");if(!s||document.activeElement===s)return;const n=new Date(),L=installs.map(i=>(i.date||i.month||"").slice(0,7)).filter(x=>/^20\d\d-\d\d$/.test(x)).concat(ym(n),ym(bMonth)).sort();
+  let [y,m]=L[0].split("-").map(Number),o="";const end=[ym(new Date(n.getFullYear(),n.getMonth()+12,1)),L[L.length-1]].sort().pop();
+  for(let g=0;g<240;g++){const k=y+"-"+String(m).padStart(2,"0");if(k>end)break;o=`<option value="${k}">${MONTHS[m-1]} ${y}</option>`+o;if(++m>12){m=1;y++;}}s.innerHTML=o;s.value=ym(bMonth);}
+function goMonth(d){const el=$("bNav"),y=el.getBoundingClientRect().top;bMonth=d;renderBoard();scrollBy(0,el.getBoundingClientRect().top-y);}
+document.addEventListener("change",e=>{if(e.target.id!=="bPick")return;const [y,m]=e.target.value.split("-").map(Number);e.target.blur();goMonth(new Date(y,m-1,1));});
 function renderBoard(){
   if(!bMonth){const d=new Date();bMonth=new Date(d.getFullYear(),d.getMonth(),1);}
   const m=ym(bMonth),t=iso(new Date());
   $("bLbl").textContent=MONTHS[bMonth.getMonth()]+" "+bMonth.getFullYear();
-  $("bAdd").hidden=!W();
+  renderPick();$("bAdd").hidden=!W();
   const execRows=rows.filter(r=>r.execDate&&!installs.some(i=>i.clientId===r.id&&i.date===r.execDate));
   $("bLegend").innerHTML=IST.map(([k,l,c])=>`<button type="button" class="lg" data-bstat="${k}" style="--c:${c}" aria-pressed="${bStat===k}"><span>${l}</span><b>${installs.filter(i=>(i.status||"planned")===k).length}</b></button>`).join("")+`<button type="button" class="lg exec" data-bstat="exec" style="--c:#0e7490" aria-pressed="${bStat==="exec"}"><span>כניסה לביצוע מתיק</span><b>${execRows.length}</b></button>`;
   loadBellUsers();renderBStat(execRows);renderFollow();renderBells();renderKw();
@@ -1392,6 +1398,7 @@ document.addEventListener("click",async e=>{
   if(t===$("fileDlg")){closeFile();return;}
   if(t===$("miniDlg")){closeMini();return;}
   if(t.id==="bellBtn"||t.closest("#bellBtn")){showBell();return;}
+  const bmv=t.closest("[data-bmove]");if(bmv){const n=+bmv.dataset.bmove,b=n?bMonth:new Date();goMonth(new Date(b.getFullYear(),b.getMonth()+n,1));return;}
   if(t.id==="bPrev"){bMonth=new Date(bMonth.getFullYear(),bMonth.getMonth()-1,1);renderBoard();return;}
   if(t.id==="bNext"){bMonth=new Date(bMonth.getFullYear(),bMonth.getMonth()+1,1);renderBoard();return;}
   if(t.id==="bNow"){bMonth=null;renderBoard();return;}
