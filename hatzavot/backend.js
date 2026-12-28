@@ -7,7 +7,18 @@
     key: "sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc"
   };
   const BUCKET = "hatzavot", IDLE = [[60e3, 10e3], [300e3, 20e3], [1800e3, 60e3], [Infinity, 300e3]];
+  // no request may hang for ever on a weak signal: a question waits 30 seconds, a file by its size (up to 15 minutes)
+  async function tfetch(u, o = {}) {
+    let n = o.body && (o.body.size || o.body.byteLength) || 0; if (o.body instanceof FormData) for (const v of o.body.values()) n += v.size || 0;
+    const file = o.body && typeof o.body !== "string" || n > 1e5;
+    const c = new AbortController(), t = setTimeout(() => c.abort(new DOMException("timeout", "TimeoutError")), file ? Math.min(900e3, 120e3 + n / 20) : 30e3), s = o.signal;
+    if (s) { if (s.aborted) c.abort(s.reason); else s.addEventListener("abort", () => c.abort(s.reason), { once: true }); }
+    try { const r = await fetch(u, { ...o, signal: c.signal }), b = await r.arrayBuffer(); // the answer itself may also stop half way
+      return new Response([101, 204, 205, 304].includes(r.status) ? null : b, { status: r.status, statusText: r.statusText, headers: r.headers });
+    } finally { clearTimeout(t); }
+  }
   const sb = window.supabase.createClient(CFG.url, CFG.key, {
+    global: { fetch: tfetch },
     auth: { storageKey: "hatzavot-auth", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
   const toEmail = l => { l = String(l || "").trim().toLowerCase(); return l.includes("@") ? l : l + "@hatzavot.invalid"; };
@@ -15,15 +26,24 @@
     const x = new Error(m); x.code = c === "42501" || /not_allowed|must_change/.test(m) ? "permission_denied" : (c === "40001" || c === "PT409") ? "conflict" : "unavailable"; return x; };
 
   /* ---------- documents: a local copy, refreshed by "what changed since" ---------- */
-  const docs = new Map(); let seq = 0, loaded = false, timer = null, running = null, live = false, onDenied = null;
+  const docs = new Map(); let epoch = 0, seq = 0, loaded = false, timer = null, running = null, next = null, fails = 0, live = false, onDenied = null;
   const subs = new Set();
   const wrap = d => ({ id: d.id, exists: true, version: d.version, data: () => structuredClone(d.data) });
   function emit(colls) { for (const s of [...subs]) if (!colls || colls.has(s.coll)) s.run(); }
-  async function pull() {
-    if (running) { await running.catch(() => {}); }
-    running = (async () => {
-      const a = ahead; ahead = null;
+  // one question at a time. Whoever asks while one is on the way shares a single next one
+  function pull() {
+    if (!running) return run();
+    if (!next) { const go = () => { next = null; return run(); }; next = running.then(go, go); }
+    return next;
+  }
+  function run() {
+    const p = running = ask().then(() => { fails = 0; flushErr(); }, e => { fails++; throw e; }).finally(() => { if (running === p) running = null; });
+    return p;
+  }
+  async function ask() {
+      const gen = epoch, a = ahead; ahead = null;
       const { data, error } = await (a && !seq && Date.now() - a.at < 15e3 ? a.p : sb.rpc("hz_changes", { p_since: seq }));
+      if (gen !== epoch) return; // signed out meanwhile
       if (error) { const x = fail(error); if (x.code === "permission_denied" && live && onDenied) onDenied(/must_change/.test(x.message)); throw x; }
       const ch = new Set();
       for (const d of data.docs) { docs.set(d.path, d); ch.add(d.coll); }
@@ -31,16 +51,17 @@
       seq = Math.max(seq, data.seq);
       const first = !loaded; loaded = true;
       if (first) emit(); else if (ch.size) emit(ch);
-    })();
-    try { await running; } finally { running = null; }
   }
   // asks often while someone is working, rarely when the screen is left open, never in the background
   let used = Date.now(), asked = 0;
   function loop() { clearTimeout(timer); if (!live || document.hidden) return; const idle = Date.now() - used;
-    timer = setTimeout(async () => { await pull().catch(() => {}); asked = Date.now(); loop(); }, IDLE.find(x => idle < x[0])[1]); }
+    timer = setTimeout(async () => { await pull().catch(() => {}); asked = Date.now(); loop(); },
+      // the server does not answer: ask less and less, up to once in 5 minutes
+      Math.min(300e3, IDLE.find(x => idle < x[0])[1] * 2 ** Math.min(fails, 5))); }
   const touch = () => { const t = Date.now(), away = t - used > 60e3; used = t; if (away && live && !document.hidden) { if (t - asked > 10e3) { asked = t; pull().catch(() => {}); } loop(); } };
   for (const ev of ["pointerdown", "keydown", "scroll"]) addEventListener(ev, touch, { passive: true, capture: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(timer); return; } used = Date.now(); if (live) { pull().catch(() => {}); loop(); } });
+  addEventListener("online", () => { fails = 0; if (live) { pull().catch(() => {}); loop(); } document.querySelectorAll("img[data-bsrc]:not([src])").forEach(fill); });
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.pull && live) pull().catch(() => {}); });
   // the first load starts together with the question "who am I"
   let ahead = null;
@@ -119,7 +140,7 @@
   /* ---------- session ---------- */
   async function users(action, data) {
     const { data: s } = await sb.auth.getSession(), t = s && s.session && s.session.access_token;
-    const r = await fetch(CFG.url + "/functions/v1/hatzavot-users", { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key, Authorization: "Bearer " + t }, body: JSON.stringify({ action, ...data }) });
+    const r = await tfetch(CFG.url + "/functions/v1/hatzavot-users", { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key, Authorization: "Bearer " + t }, body: JSON.stringify({ action, ...data }) });
     const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.error || "server_" + r.status); return j;
   }
   /* ---------- push on this device ---------- */
@@ -162,6 +183,21 @@
     },
     off() { localStorage.removeItem(BK); }
   };
+  /* ---------- faults: kept on the phone while there is no signal, sent with the next good answer ---------- */
+  const EK = "hz_errq", errQ = () => { try { const a = JSON.parse(localStorage.getItem(EK)); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
+  let errBusy = false;
+  async function flushErr() {
+    if (errBusy) return; const q = errQ(); if (!q.length) return; errBusy = true;
+    try { for (const x of q.slice(0, 10)) {
+      const late = Date.now() - x.t > 60e3 ? " [" + new Date(x.t).toISOString().slice(0, 16) + "]" : "";
+      const { error } = await sb.rpc("hz_log_error", { p_msg: (x.m + late).slice(0, 500), p_place: x.p, p_ver: x.v }); if (error) break;
+      q.shift(); localStorage.setItem(EK, JSON.stringify(q));
+    } } catch (_) {} finally { errBusy = false; }
+  }
+  function logError(msg, place, ver) {
+    try { const q = errQ(); q.push({ t: Date.now(), m: String(msg || "").slice(0, 460), p: place || "", v: ver || "" }); localStorage.setItem(EK, JSON.stringify(q.slice(-20))); } catch (_) {}
+    if (navigator.onLine !== false) flushErr();
+  }
   window.HZ = {
     push, bio,
     db, assets, url, users, putFile, pull, prefetch, batch: write,
@@ -173,10 +209,11 @@
     async me() { const { data, error } = await sb.rpc("hz_me"); if (error) throw fail(error); return data; },
     async names() { const { data } = await sb.rpc("hz_names"); return data || {}; },
     // a crash on this device is reported to the server (up to 30 an hour a person); the manager sees the last 50
-    logError: (msg, place, ver) => Promise.resolve(sb.rpc("hz_log_error", { p_msg: String(msg || "").slice(0, 500), p_place: place || "", p_ver: ver || "" })).catch(() => {}),
+    logError,
+    async health() { const { data, error } = await sb.rpc("hz_health"); if (error) throw fail(error); return data; },
     async errorsRecent() { const { data, error } = await sb.rpc("hz_errors_recent"); if (error) throw fail(error); return data || []; },
     async setPassword(p) { const { error } = await sb.auth.updateUser({ password: p }); if (!error) await sb.rpc("hz_password_changed"); return error; },
     async start(denied) { onDenied = denied; live = true; loop(); await pull(); },
-    stop() { live = false; clearTimeout(timer); docs.clear(); subs.clear(); urls.clear(); seq = 0; loaded = false; ahead = null; }
+    stop() { live = false; clearTimeout(timer); docs.clear(); subs.clear(); urls.clear(); seq = 0; loaded = false; ahead = null; epoch++; fails = 0; }
   };
 })();
