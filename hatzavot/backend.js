@@ -202,6 +202,7 @@
   const xrpc = async (n, p) => { const { data, error } = await sb.rpc("hz_xl_" + n, p); if (error) throw fail(error); return data; };
   const xl = { get: s => xrpc("get", { p_since: s || 0 }), edit: (id, c, was, v) => xrpc("edit", { p_id: id, p_col: c, p_was: was, p_val: v }), add: (t, v) => xrpc("add", { p_tab: t, p_vals: v }),
     del: (id, on) => xrpc("del", { p_id: id, p_on: on }), link: (id, c) => xrpc("link", { p_id: id, p_client: c }), solve: (id, c, ours) => xrpc("solve", { p_id: id, p_col: c, p_ours: ours }),
+    move: id => xrpc("move", { p_id: id }), unmove: id => xrpc("unmove", { p_id: id }),
     history: t => xrpc("history", { p_tab: t }), editor: (u, on) => xrpc("editor", { p_user: u, p_on: !!on }),
     import: (t, title, cols, rows, gone, done) => xrpc("import", { p_tab: t, p_title: title, p_cols: cols, p_rows: rows, p_gone: gone, p_done: done }) };
   window.HZ = {
