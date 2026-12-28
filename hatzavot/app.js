@@ -1638,7 +1638,7 @@ $("pvSave").addEventListener("click",async()=>{if(!strokes.length){msg("לא ס�
 // base = מה שנקרא מהאקסל, pend = שונה כאן ועוד לא נכתב לאקסל, conf = אותו תא שונה גם שם. עורכים רק מי שהשרת מרשה (X.edit)
 const XTB=[["p90","פיוי 90 יום","#0b1fe0"],["act","התקנות פעילות","#0c8a0c"],["home","ביתיות צפויות","#2f5597"],["com","מסחריות צפויות","#7d57a8"],["meter","חובר מונה","#1f77b4"]];
 const XM={p90:["A","C","D","E","F","G","H","I","@file"],act:["A","C","@board","@pv","D","U","W","E","F","@file","@mv"],home:["A","C","D","E","F","H","@add"],com:["A","D","E","J","Q","R","K","S","U","I","Y","F","@add"],meter:["@name","@sys","@rest","@file"]};
-const X={seq:0,tabs:{},rows:new Map(),edit:false,ok:false,tab:"",f:{p90:"soon"},q:"",lim:60,all:false,sort:null,undo:[],busy:null,t:null};
+const X={k:"",seq:0,tabs:{},rows:new Map(),edit:false,ok:false,tab:"",f:{p90:"soon"},q:"",lim:60,all:false,sort:null,undo:[],busy:null,t:null};
 const xv=(r,c)=>r.pend&&r.pend[c]?r.pend[c].v:(r.base||{})[c]||"",xNmC=r=>r.tab==="meter"?(r.meta||{}).name||"A":"A",xTwC=r=>r.tab==="meter"?(r.meta||{}).town||"":"B";
 const xNm=r=>xv(r,xNmC(r)),xTw=r=>{const c=xTwC(r);return c?xv(r,c):"";};
 const xIso=s=>{s=String(s||"").trim();let m=/^(\d{4})-(\d\d)-(\d\d)/.exec(s);if(m)return m[0];m=/^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/.exec(s);return m&&+m[2]<13&&+m[1]<32?(m[3].length===2?"20"+m[3]:m[3])+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0"):"";};
@@ -1646,7 +1646,7 @@ const xShow=v=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(v);return m?+m[3]+"."+ +m
 const xDays=s=>{const d=parseIso(xIso(s));return d?Math.round((d-parseIso(iso(new Date())))/864e5):null;};
 const xPvN=s=>(String(s||"").match(/\b3\d{8}\b/)||[])[0]||"";
 let xIx=null;const xIndex=()=>{if(xIx)return xIx;const pv={},nm={},p9={};for(const r of allRows){for(const n of String([r.pvRef,...(r.pvCandidates||[]).map(c=>c&&c.ref)].join(" ")).match(/\b3\d{8}\b/g)||[])(pv[n]=pv[n]||new Set()).add(r);const k=sqName(r.name);if(k)(nm[k]=nm[k]||[]).push(r);}
-  for(const r of X.rows.values())if(r.tab==="p90"){const n=xPvN(xv(r,"C"));if(n)p9[n]=r;}return xIx={pv,nm,p9};};
+  for(const r of X.rows.values())if(r.tab==="p90"){const n=xPvN(xv(r,"C"));if(n)p9[n]=r;}return xIx={pv,nm,p9,kd:new Map()};};
 const xPv2=r=>r.tab==="act"?xPvN(xv(r,"K")):r.tab==="meter"?xPvN(Object.keys(r.base||{}).map(c=>xv(r,c)).join(" ")):r.tab==="home"?"":xPvN(xv(r,"C"));
 function xFile(r){if(r.link==="-")return null;if(r.link)return allRows.find(x=>x.id===r.link)||null;{const so=(r.meta||{}).so,L=so?allRows.filter(x=>sosOf(x).includes(so)):[];if(L.length===1)return L[0];}const I=xIndex(),n=xPv2(r),a=n&&I.pv[n];if(a&&a.size===1)return[...a][0];const m=I.nm[sqName(xNm(r))]||[];return m.length===1?m[0]:null;}
 function xInst2(r){const c=xFile(r),L=c?boardOf(c):[];if(L.length)return L[0];const q=sqName(xNm(r)),m=q?installs.filter(i=>sqName(i.name)===q):[];return m.length===1?m[0]:null;}
@@ -1663,6 +1663,16 @@ const XF={all:["הכול",()=>true],soon:["נגמר תוך 90 יום",r=>{const 
   delay:["יש עיכוב",r=>!!xv(r,"D")],inc:["נדרשת הגדלה",r=>!!xv(r,"P")||/נדרש|ממתין/.test(xv(r,"K"))],notech:["חסר תיאום טכני",r=>!/אושר|בוצע|לא נדרש/.test(xv(r,"S"))||/לא אושר|לא בוצע/.test(xv(r,"S"))],nofile:["לא מזוהות",r=>!xFile(r)&&!(r.meta||{}).so],pcon:["מחובר בפריוריטי",r=>(r.meta||{}).st==="מחובר"],pcan:["מבוטלת בפריוריטי",r=>(r.meta||{}).st==="מבוטלת"],pend:["ממתין לאקסל",r=>!!(r.pend||r.added)],del:["סומן למחיקה",r=>!!r.del&&!r.del.to],moved:["הועברו לחובר מונה",r=>!!xMoved(r)]};
 const XFT={p90:["soon","past","need","pcan","nofile","all"],act:["all","inst","fin","pcon","pcan","pre","neu","gap","nob","soon","past","nofile"],home:["all","delay","nofile"],com:["all","soon","inc","notech","pcon","pcan","nofile"],meter:["all","nofile"]};
 const xRows2=t=>[...X.rows.values()].filter(r=>r.tab===t).sort((a,b)=>(a.added?1e9+a.added.at/1e3:a.pos||0)-(b.added?1e9+b.added.at/1e3:b.pos||0));
+// ביתי / מסחרי: קודם מה שכתוב באקסל, אחר כך התיק או הלוח (חקלאי: לפי הגודל, כמו שדרור רושם; בלי גודל = מסחרי), ולבסוף לפי הגודל: עד 15 קו"ט AC או 25 קו"ט DC = ביתי
+const XKT=["p90","act","meter"],xWord=s=>/^\s*ביתי/.test(s)?"ביתי":/^\s*(מסח|קרקע|חקלא)/.test(s)?"מסחרי":"",xMax=s=>{const n=(String(s||"").match(/\d+(\.\d+)?/g)||[]).map(Number).filter(v=>v<1e4);return n.length?Math.max(...n):0;};
+const xKind0=r=>{const M=r.meta||{},b=[...new Set([...Object.keys(r.base||{}),...Object.keys(r.pend||{})])];
+  const w=r.tab==="act"?xWord(xv(r,"T"))||xWord(xv(r,"G")):r.tab==="meter"?(M.sys?xWord(xv(r,M.sys)):"")||b.map(c=>xWord(xv(r,c))).find(Boolean)||"":"";if(w)return[w,"לפי האקסל"];
+  const f=xFile(r),c=clsOf(f).v||(i=>i?siteOf(i).v:"")(r.tab==="meter"?null:xInst2(r));if(c&&c!=="חקלאי")return[c,"לפי התיק"];const D=c?["מסחרי","לפי התיק"]:["",""];
+  const by=(n,m)=>n>0?[n<=m?"ביתי":"מסחרי","לפי הגודל: "+n+' קו"ט']:null,p=r.tab==="act"&&xIndex().p9[xPv2(r)];
+  if(r.tab==="p90")return by(xMax(xv(r,"D")),15)||D;
+  if(r.tab==="act")return by(xMax(xv(r,"L")),25)||by(xMax(p&&xv(p,"D")),15)||D;
+  return by(Math.max(0,...b.map(c=>+(/(\d+(?:\.\d+)?)\s*kw/i.exec(xv(r,c))||[])[1]||0)),25)||D;};
+const xKind=r=>{const m=xIndex().kd;let v=m.get(r.id);if(!v)m.set(r.id,v=xKind0(r));return v;},xKOk=r=>!X.k||!XKT.includes(r.tab)||(xKind(r)[0]||"-")===X.k;
 const xLive=t=>{const L=xRows2(t).filter(r=>!xMoved(r));return t==="meter"?L.reverse():L;}; // ב"חובר מונה" האחרונות למעלה
 const xHead=(t,k)=>k==="@board"?"בלוח שלנו":k==="@pv"?"תוקף PV":k==="@file"?"תיק / פריוריטי":k==="@add"?"":k==="@name"?"לקוח":k==="@sys"?"מערכת":k==="@mv"?"":k==="@rest"?"פרטים":((X.tabs[t]||{cols:[]}).cols.find(c=>c.k===k)||{}).l||k;
 async function loadXl(){if(X.busy)return X.busy;return X.busy=(async()=>{try{const d=await HZ.xl.get(X.seq);if(!role)return;X.edit=!!d.edit&&W();for(const t of d.tabs)X.tabs[t.tab]=t;for(const r of d.rows){if(r.gone)X.rows.delete(r.id);else X.rows.set(r.id,r);}
@@ -1674,8 +1684,8 @@ function renderXl(){const on=X.ok&&isOffice(),N=$("xlTabs"),B=$("xlBox");if(!on)
   N.innerHTML=[["","לוח ותיקים","#1b3a8a"],...XTB].map(([k,l,c])=>`<button type="button" role="tab" data-xtab="${k}" aria-selected="${X.tab===k}" style="--c:${c}">${l}${k?`<b>${cnt[k]||0}</b>`:""}</button>`).join("");
   if(!X.tab)return;if(B.dataset.t!==X.tab||!$("xlTable")){B.dataset.t=X.tab;B.innerHTML=`<div class="xfl" id="xlF"></div><div id="xlC"></div><div class="xw" id="xlTable"></div><div class="xbar" id="xlBar"></div>`;}
   B.style.setProperty("--c",XTB.find(x=>x[0]===X.tab)[2]);drawXl();}
-function xList(){const f=(XF[X.f[X.tab]||"all"]||XF.all)[1],w=nq(X.q.trim()).split(/\s+/).filter(Boolean);const S=X.f[X.tab]==="moved"&&!w.length?xRows2(X.tab):xLive(X.tab);let L=S.filter(f);
-  if(w.length)L=xLive(X.tab).filter(r=>{const h=nq([...new Set([...Object.keys(r.base||{}),...Object.keys(r.pend||{})])].map(c=>xv(r,c)).join(" "));return hasAll(h,w);});
+function xList(){const f=(XF[X.f[X.tab]||"all"]||XF.all)[1],w=nq(X.q.trim()).split(/\s+/).filter(Boolean);const S=X.f[X.tab]==="moved"&&!w.length?xRows2(X.tab):xLive(X.tab);let L=S.filter(r=>xKOk(r)&&f(r));
+  if(w.length)L=xLive(X.tab).filter(r=>{if(!xKOk(r))return false;const h=nq([...new Set([...Object.keys(r.base||{}),...Object.keys(r.pend||{})])].map(c=>xv(r,c)).join(" "));return hasAll(h,w);});
   if(X.sort){const[c,d]=X.sort,g=r=>c==="@pv"?xIso(xEnd(r)):c==="@name"?xNm(r):c==="@board"?(xInst2(r)||{}).status||"":xIso(xv(r,c))||xv(r,c),num=s=>/^-?\d+(\.\d+)?$/.test(s);
     L=L.map(r=>[r,g(r)]).sort(([,a],[,b])=>!a-!b||d*(num(a)&&num(b)?a-b:String(a).localeCompare(String(b),"he"))).map(x=>x[0]);}return L;}
 const xBadge=(r,c)=>r.conf&&c in r.conf?'<em class="xcf">שונה גם באקסל</em>':r.pend&&r.pend[c]?`<em class="xpe" title="${esc(r.pend[c].by||"")} · ${fmtD(r.pend[c].at)}">⏳ ממתין לאקסל</em>`:"";
@@ -1687,7 +1697,7 @@ function xTd(r,k){const t=r.tab;
   if(k==="@add"){const i=xInst2(r);return `<td>${i?`<button type="button" class="lnk" data-inst="${esc(i.id)}">✓ בלוח</button>`:xAdd(r)}</td>`;}
   if(k==="@pv")return `<td>${xEndHtml(xEnd(r),r)}</td>`;
   if(k==="@file"){const c=xFile(r);const M=r.meta||{},pri=M.so?`<small class="${M.st==="מבוטלת"?"r":""}">${esc(M.so)} · ${esc(M.st||"")}${M.nm?" · לפי שם":""}</small>`:"";return `<td>${c?`<button type="button" class="lnk" data-open="${esc(c.id)}">תיק</button>`:""}${pri}${c||M.so?"":X.edit?`<button type="button" class="btn sm" data-xlink="${esc(r.id)}">קישור לתיק</button>`:""}</td>`;}
-  if(k==="@name"||k==="A"&&t!=="meter"){const c=xNmC(r),sub=[xTw(r),t==="act"?xv(r,"K"):t==="com"?xv(r,"C"):""].filter(Boolean).join(" · ");return `<td class="xn"><button type="button" class="xrow" data-xrow="${esc(r.id)}" title="כל הפרטים">⋯</button><b>${esc(xNm(r)||"ללא שם")}</b>${xBadge(r,c)}<small>${esc(sub)}</small>${r.added?'<em class="xpe">⏳ שורה חדשה, ממתינה לאקסל</em>':""}${r.del&&!r.del.to?'<em class="xcf">סומן למחיקה</em>':""}</td>`;}
+  if(k==="@name"||k==="A"&&t!=="meter"){const c=xNmC(r),sub=[xTw(r),t==="act"?xv(r,"K"):t==="com"?xv(r,"C"):""].filter(Boolean).join(" · ");return `<td class="xn"><button type="button" class="xrow" data-xrow="${esc(r.id)}" title="כל הפרטים">⋯</button><b>${esc(xNm(r)||"ללא שם")}</b>${xBadge(r,c)}<small>${XKT.includes(t)&&xKind(r)[0]?`<i class="xkt ${xKind(r)[0]==="ביתי"?"h":""}" title="${esc(xKind(r)[1])}">${xKind(r)[0]}</i> `:""}${esc(sub)}</small>${r.added?'<em class="xpe">⏳ שורה חדשה, ממתינה לאקסל</em>':""}${r.del&&!r.del.to?'<em class="xcf">סומן למחיקה</em>':""}</td>`;}
   if(k==="@mv"){const m=xMoved(r),n=m&&X.rows.get(m.to);return `<td>${m?`<small>הועבר ${fmtD(m.at)}${m.by?" · "+esc(m.by):""}</small>${X.edit&&n&&n.added?`<button type="button" class="btn sm" data-xunmove="${esc(r.id)}">ביטול ההעברה</button>`:""}`:X.edit&&!r.added&&!r.del?`<button type="button" class="btn sm" data-xmove="${esc(r.id)}">חובר מונה ✓</button>`:""}</td>`;}
   if(k==="@sys"){const c=(r.meta||{}).sys;return c?xCell(r,c):"<td></td>";}
   if(k==="@rest"){const m=r.meta||{};return `<td class="xr">${esc(Object.keys(r.base||{}).filter(c=>![m.name,m.town,m.sys].includes(c)).map(c=>xShow(xv(r,c))).filter(Boolean).join(" · "))}</td>`;}
@@ -1696,8 +1706,9 @@ function xTd(r,k){const t=r.tab;
   return xCell(r,k);}
 const xAdd=r=>W()?`<button type="button" class="btn sm ok" data-xboard="${esc(r.id)}">+ שיבוץ</button>`:'<span class="hint">אין בלוח</span>';
 function drawXl(){const t=X.tab;if(!t||!$("xlTable"))return;const T=X.tabs[t]||{cols:[]},A0=xRows2(t),A=xLive(t),MV=A0.filter(xMoved).length;if(X.f[t]==="moved"&&!MV)X.f[t]="all";const cf=X.f[t]||"all",L=xList(),used=X.all?T.cols.filter(c=>c.l||A.some(r=>xv(r,c.k))).map(c=>c.k):XM[t];
+  const AK=A.filter(xKOk),KN=XKT.includes(t)?A.reduce((n,r)=>{const k=xKind(r)[0]||"-";n[k]=(n[k]||0)+1;return n;},{}):null;
   const F=XFT[t].concat(["pend","del"].filter(k=>A.some(XF[k][1])),MV?["moved"]:[]);
-  if(document.activeElement!==$("xlQ"))$("xlF").innerHTML=F.map(k=>`<button type="button" class="${k==="gap"||k==="past"?"r":k==="soon"?"o":""}" data-xf="${k}" aria-pressed="${!X.q&&cf===k}">${XF[k][0]}<b>${k==="moved"?MV:A.filter(XF[k][1]).length}</b></button>`).join("")+`<input id="xlQ" type="search" placeholder="חיפוש בלשונית" aria-label="חיפוש בלשונית" value="${esc(X.q)}">`;
+  if(document.activeElement!==$("xlQ"))$("xlF").innerHTML=(KN?`<span class="xk" role="group" aria-label="ביתי או מסחרי">${[["","כל הסוגים",A.length],["ביתי","ביתי",KN["ביתי"]||0],["מסחרי","מסחרי",KN["מסחרי"]||0],["-","לא ידוע",KN["-"]||0]].filter(x=>x[2]||x[0]===X.k).map(([k,l,n])=>`<button type="button" data-xk2="${k}" aria-pressed="${X.k===k}">${l}<b>${n}</b></button>`).join("")}</span>`:"")+F.map(k=>`<button type="button" class="${k==="gap"||k==="past"?"r":k==="soon"?"o":""}" data-xf="${k}" aria-pressed="${!X.q&&cf===k}">${XF[k][0]}<b>${k==="moved"?MV:AK.filter(XF[k][1]).length}</b></button>`).join("")+`<input id="xlQ" type="search" placeholder="חיפוש בלשונית" aria-label="חיפוש בלשונית" value="${esc(X.q)}">`;
   const CF=A.filter(r=>r.conf);$("xlC").innerHTML=CF.slice(0,20).map(r=>Object.keys(r.conf).map(c=>`<div class="xconf"><span><b>${esc(xNm(r))}</b> · ${esc(xHead(t,c))}: שונה גם באקסל. כאן "${esc(xShow(xv(r,c)))}", באקסל "${esc(xShow(r.conf[c])||"ריק")}"</span>${X.edit?`<button type="button" class="btn sm ok" data-xsolve="1" data-id="${esc(r.id)}" data-c="${c}">להשאיר את שלנו</button><button type="button" class="btn sm" data-xsolve="" data-id="${esc(r.id)}" data-c="${c}">לקחת מהאקסל</button>`:""}</div>`).join("")).join("");
   $("xlTable").innerHTML=L.length?`<table class="xt"><thead><tr>${used.map(k=>{const s=X.sort&&X.sort[0]===k;return `<th>${k==="@file"||k==="@add"||k==="@rest"||k==="@sys"||k==="@mv"?esc(xHead(t,k)):`<button type="button" data-xsort="${k}">${esc(xHead(t,k))}${s?X.sort[1]>0?" ▲":" ▼":""}</button>`}</th>`;}).join("")}</tr></thead><tbody>${L.slice(0,X.lim).map(r=>`<tr data-xid="${esc(r.id)}" class="${r.del&&!r.del.to?"xd":""}">${used.map(k=>X.all?(k===xNmC(r)?xCell(r,k,`<b>${esc(xNm(r))}</b>`):xCell(r,k)):xTd(r,k)).join("")}</tr>`).join("")}</tbody></table>${L.length>X.lim?`<button type="button" class="btn" data-xmore style="width:100%;margin-top:8px">עוד ${L.length-X.lim} שורות</button>`:""}`:'<div class="empty">אין שורות שמתאימות לסינון.</div>';
   $("xlBar").innerHTML=(X.edit?`<button type="button" class="btn sm ok" data-xnew>+ שורה חדשה</button><button type="button" class="btn sm" data-xundo ${X.undo.length?"":"disabled"}>↶ ביטול שינוי אחרון</button>`:"")+`<button type="button" class="btn sm" data-xlog>לוג שינויים</button><button type="button" class="btn sm" data-xall aria-pressed="${X.all}">${X.all?"עמודות עיקריות":"כל העמודות"}</button><span class="hint">${L.length} שורות · נקרא מהאקסל ${T.at?fmtD(Date.parse(T.at))+" "+new Date(T.at).toTimeString().slice(0,5):""}${X.edit?" · לחיצה על תא פותחת אותו לעריכה":" · צפייה בלבד"}</span>`;}
@@ -1745,6 +1756,7 @@ function xlInstBox(i,cl){if(!X.ok||!isOffice())return"";const L=[...X.rows.value
 document.addEventListener("click",async e=>{const t=e.target,g=s=>t.closest(s);let b;
   if((b=g("[data-xtab]"))){setXl(b.dataset.xtab);return;}
   if(X.tab&&(g("[data-stage]")||g("[data-qhit]")&&!g("[data-open],[data-inst]"))){setXl("");return;}
+  if((b=g("[data-xk2]"))){X.k=b.dataset.xk2;X.lim=60;drawXl();return;}
   if((b=g("[data-xf]"))){X.f[X.tab]=b.dataset.xf;X.q="";X.lim=60;drawXl();return;}
   if((b=g("[data-xsort]"))){const k=b.dataset.xsort;X.sort=X.sort&&X.sort[0]===k?(X.sort[1]>0?[k,-1]:null):[k,1];drawXl();return;}
   if(g("[data-xmore]")){X.lim+=200;drawXl();return;}
