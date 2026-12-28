@@ -513,6 +513,7 @@ function showInstall(id,pre){
     <label class="f full">קישור לתיק<select id="iClient" ${w?"":"disabled"}><option value="">ללא תיק</option>${rows.concat([cl||fnd.r].filter(r=>r&&r.removedAt)).sort((a,b)=>String(a.name).localeCompare(String(b.name),"he")).map(r=>`<option value="${esc(r.id)}" ${r.id===sel?"selected":""}>${esc(r.name)}${r.address?" · "+esc(r.address):""}${r.soNumber?" · "+esc(r.soNumber):""}${r.removedAt?" (הוסר מהרשימה)":""}</option>`).join("")}</select>${fnd.r?'<span class="hint">התיק זוהה אוטומטית. הקישור יישמר בלחיצה על שמירה.</span>':!cl&&fnd.n>1?`<span class="hint">יש ${fnd.n} תיקים בשם הזה. צריך לבחור לפי מספר ההזמנה.</span>`:""}</label>
   </div>
   <datalist id="iClients">${rows.map(r=>`<option value="${esc(r.name)}">`).join("")}</datalist><datalist id="iInstL">${inst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
+  ${id?xlInstBox(i,cl):""}
   ${Array.isArray(i.log)&&i.log.length?`<section class="blk"><h3>לוג ההתקנה</h3>${i.log.map(x=>`<p style="margin:4px 0">${esc(x.text||"")} <span class="hint">· נרשם ${fmtD(x.at)}${x.by?" · "+esc(x.by):""}</span></p>`).join("")}</section>`:""}
   <p class="hint">תיק מקושר עם תאריך – תאריך הכניסה לביצוע בתיק מתעדכן גם הוא.</p>
   <div class="actions">${w&&id?`<button class="btn sm danger" type="button" data-instdelask>מחיקה</button><span id="iDelZone"></span>`:"<span></span>"}${cl?`<button class="btn sm" type="button" data-open="${esc(cl.id)}" data-closemini>פתיחת התיק</button>`:""}${w?`<button class="btn primary" type="button" data-instsave="${esc(id||"")}">שמירה</button>`:""}</div><p class="hint" id="iMsg"></p>`,(ISC[i.status||"planned"]||ISC.planned).c);drawMiniFol();drawMiniBell();
@@ -604,11 +605,11 @@ let dirty=new Set();
 const drawSoon=()=>{if(press&&Date.now()-press<1500){setTimeout(drawSoon,60);return;}soon=false;const d=dirty;dirty=new Set();if(!role)return;
   try{
   if(d.has("clients")||!isOffice()){renderAll();return;}
-  renderPipe();if(d.has("inbox")){renderInbox();renderAlerts();}if(d.has("notifs"))renderAlerts();if(d.has("installs"))renderBoard();
+  renderPipe();if(d.has("inbox")){renderInbox();renderAlerts();}if(d.has("notifs"))renderAlerts();if(d.has("installs")){renderBoard();if(X.tab&&!$("xlBox").querySelector(".xin"))drawXl();}
   if(openId&&!sheetFocused()&&(d.has("installs")||d.has("notifs")))renderFile();if($("q").value.trim())renderQRes();
   }catch(e){console.error(e);logErr(e&&e.stack||e,"render");}},
   renderSoon=k=>{dirty.add(k||"clients");if(soon)return;soon=true;queueMicrotask(drawSoon);};
-function renderAll(){renderPanelSwitch();renderPipe();if(isOffice()){renderAppr();renderReady();renderAlerts();renderInbox();renderBoard();}renderList();if(openId&&!sheetFocused())renderFile();}
+function renderAll(){xIx=null;renderPanelSwitch();renderPipe();renderXl();if(isOffice()){renderAppr();renderReady();renderAlerts();renderInbox();renderBoard();}renderList();if(openId&&!sheetFocused())renderFile();}
 const sheetFocused=()=>{const a=document.activeElement;return a&&$("fileSheet").contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName);};
 
 /* ---------- file (תיק) ---------- */
@@ -1317,10 +1318,11 @@ async function showUsers(){
     <label class="f">שם מלא<input data-uname value="${esc(x.display_name)}"></label>${sel(x.role)}
     <label class="f full">שם הקבלן (כמו בתיק, רק להרשאת קבלן)<input data-ucon list="uCons" value="${esc(x.contractor||"")}"></label>
     <div class="full linkrow"><button class="btn sm ok" type="button" data-uact="save">שמירה</button>${x.user_id===me.id?"":`<button class="btn sm" type="button" data-uact="${x.active?"freeze":"unfreeze"}">${x.active?"הקפאה":"הפעלה מחדש"}</button><button class="btn sm danger" type="button" data-uact="remove">הסרה</button>`}</div>
-    <label class="f">סיסמה חדשה<input data-upw dir="ltr" type="text" autocomplete="new-password"></label><div class="linkrow"><button class="btn sm" type="button" data-uact="pw">החלפת סיסמה</button></div>
+    ${X.ok&&/manager|office/.test(x.role)?`<label class="ck full"><input type="checkbox" data-xled="${esc(x.user_id)}" disabled> עריכת לשוניות סטטוס הפרויקטים</label>`:""}<label class="f">סיסמה חדשה<input data-upw dir="ltr" type="text" autocomplete="new-password"></label><div class="linkrow"><button class="btn sm" type="button" data-uact="pw">החלפת סיסמה</button></div>
     <span class="hint full" data-umsg role="status"></span></div>`).join("")}
   <datalist id="uCons">${cs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>`,"var(--g2)");
   $("miniSheet").classList.remove("narrow");
+  if(X.ok)HZ.xl.editor(null,false).then(L=>document.querySelectorAll("[data-xled]").forEach(c=>{c.checked=L.includes(c.dataset.xled);c.disabled=false;c.onchange=async()=>{c.disabled=true;try{await HZ.xl.editor(c.dataset.xled,c.checked);}catch(e){c.checked=!c.checked;toast("ההרשאה לא נשמרה, נסו שוב");}c.disabled=false;};})).catch(()=>{});
 }
 async function userAct(btn){
   const el=btn.closest("[data-urow]"),id=el.dataset.urow,m=el.querySelector("[data-umsg]"),g=k=>(el.querySelector(`[data-${k}]`)||{}).value?.trim()||"",act=btn.dataset.uact,x=uList.find(u=>u.user_id===id);
@@ -1632,6 +1634,120 @@ $("pvSave").addEventListener("click",async()=>{if(!strokes.length){msg("לא ס�
     if(await savePhotos(ph)){exitDraw();msg("הסימון נשמר. אפשר לשחזר את המקור.");}}catch(err){msg("שמירת הסימון נכשלה, נסו שוב.");}
   $("pvSave").disabled=false;});
 
+/* ---------- סטטוס פרויקטים: לשוניות האקסל של דרור, עם עריכה ---------- */
+// base = מה שנקרא מהאקסל, pend = שונה כאן ועוד לא נכתב לאקסל, conf = אותו תא שונה גם שם. עורכים רק מי שהשרת מרשה (X.edit)
+const XTB=[["p90","פיוי 90 יום","#0b1fe0"],["act","התקנות פעילות","#0c8a0c"],["home","ביתיות צפויות","#2f5597"],["com","מסחריות צפויות","#7d57a8"],["meter","חובר מונה","#1f77b4"]];
+const XM={p90:["A","C","D","E","F","G","H","I","@file"],act:["A","C","@board","@pv","D","U","W","E","F"],home:["A","C","D","E","F","H","@add"],com:["A","D","E","J","Q","R","K","S","U","I","Y","F","@add"],meter:["@name","@sys","@rest","@file"]};
+const X={seq:0,tabs:{},rows:new Map(),edit:false,ok:false,tab:"",f:{p90:"soon"},q:"",lim:60,all:false,sort:null,undo:[],busy:null,t:null};
+const xv=(r,c)=>r.pend&&r.pend[c]?r.pend[c].v:(r.base||{})[c]||"",xNmC=r=>r.tab==="meter"?(r.meta||{}).name||"A":"A",xTwC=r=>r.tab==="meter"?(r.meta||{}).town||"":"B";
+const xNm=r=>xv(r,xNmC(r)),xTw=r=>{const c=xTwC(r);return c?xv(r,c):"";};
+const xIso=s=>{s=String(s||"").trim();let m=/^(\d{4})-(\d\d)-(\d\d)/.exec(s);if(m)return m[0];m=/^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/.exec(s);return m&&+m[2]<13&&+m[1]<32?(m[3].length===2?"20"+m[3]:m[3])+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0"):"";};
+const xShow=v=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(v);return m?+m[3]+"."+ +m[2]+"."+m[1]:v;};
+const xDays=s=>{const d=parseIso(xIso(s));return d?Math.round((d-parseIso(iso(new Date())))/864e5):null;};
+const xPvN=s=>(String(s||"").match(/\b3\d{8}\b/)||[])[0]||"";
+let xIx=null;const xIndex=()=>{if(xIx)return xIx;const pv={},nm={},p9={};for(const r of allRows){for(const n of String([r.pvRef,...(r.pvCandidates||[]).map(c=>c&&c.ref)].join(" ")).match(/\b3\d{8}\b/g)||[])(pv[n]=pv[n]||new Set()).add(r);const k=sqName(r.name);if(k)(nm[k]=nm[k]||[]).push(r);}
+  for(const r of X.rows.values())if(r.tab==="p90"){const n=xPvN(xv(r,"C"));if(n)p9[n]=r;}return xIx={pv,nm,p9};};
+const xPv2=r=>r.tab==="act"?xPvN(xv(r,"K")):r.tab==="meter"?xPvN(Object.keys(r.base||{}).map(c=>xv(r,c)).join(" ")):r.tab==="home"?"":xPvN(xv(r,"C"));
+function xFile(r){if(r.link==="-")return null;if(r.link)return allRows.find(x=>x.id===r.link)||null;const I=xIndex(),n=xPv2(r),a=n&&I.pv[n];if(a&&a.size===1)return[...a][0];const m=I.nm[sqName(xNm(r))]||[];return m.length===1?m[0]:null;}
+function xInst2(r){const c=xFile(r),L=c?boardOf(c):[];if(L.length)return L[0];const q=sqName(xNm(r)),m=q?installs.filter(i=>sqName(i.name)===q):[];return m.length===1?m[0]:null;}
+// תוקף ה-PV של מערכת: מהלשונית "90 יום" לפי מספר ההזמנה. מסונכרן = אין מה להתריע
+function xEnd(r){if(r.tab==="com")return xv(r,"I");if(r.tab==="p90")return /סונכרן|סנכרן|סונכר/.test(xv(r,"H"))&&!/לא מסונ/.test(xv(r,"H"))?"":xv(r,"G");const p=xIndex().p9[xPv2(r)];return p?xEnd(p):/סונכר/.test(xv(r,"I"))?"":xIso(xv(r,"I"));}
+// "ערבות" בהערת הרישוי (גם עם תאריך) = יש ערבות בהזמנה. זה לא מועד חדש, והתוקף נקבע רק לפי "מועד סיום PV"
+const xBond=r=>{const p=r.tab==="p90"?r:xIndex().p9[xPv2(r)];return !!p&&/ערבות/.test(xv(p,"H"));};
+const xEndHtml=(v,r)=>{const d=xDays(v),g=r&&d!==null&&d<=90&&xBond(r)?'<small class="xg">יש ערבות</small>':"";return d===null?esc(xShow(v)):`<span class="${d<0?"r":d<=90?"o":""}">${esc(xShow(xIso(v)))}${d<0?"<small>עבר</small>":d<=90?`<small>עוד ${d} ימים</small>`:""}${g}</span>`;};
+const xGap=r=>{const s=xv(r,"C"),i=xInst2(r);if(!i)return s==="בהתקנה"?"none":"";const b=i.status||"planned";return s==="בהתקנה"?(b==="inprogress"?"":"gap"):/טרום|חדשה/.test(s)&&(b==="inprogress"||b==="done")?"gap":"";};
+const XF={all:["הכול",()=>true],soon:["נגמר תוך 90 יום",r=>{const d=xDays(xEnd(r));return d!==null&&d>=0&&d<=90;}],past:["התוקף עבר",r=>{const d=xDays(xEnd(r));return d!==null&&d<0;}],need:["ערבות / טרפו / IEEE",r=>/ערבות|טרפו|IEEE/i.test(xv(r,"H"))],
+  inst:["בהתקנה",r=>xv(r,"C")==="בהתקנה"],pre:["טרום התקנה",r=>/טרום/.test(xv(r,"C"))],neu:["חדשה",r=>xv(r,"C")==="חדשה"],gap:["סטטוס שונה",r=>xGap(r)==="gap"],nob:["בהתקנה ולא בלוח",r=>xGap(r)==="none"],
+  delay:["יש עיכוב",r=>!!xv(r,"D")],inc:["נדרשת הגדלה",r=>!!xv(r,"P")||/נדרש|ממתין/.test(xv(r,"K"))],notech:["חסר תיאום טכני",r=>!/אושר|בוצע|לא נדרש/.test(xv(r,"S"))||/לא אושר|לא בוצע/.test(xv(r,"S"))],nofile:["בלי תיק",r=>!xFile(r)],pend:["ממתין לאקסל",r=>!!(r.pend||r.added)],del:["סומן למחיקה",r=>!!r.del]};
+const XFT={p90:["soon","past","need","nofile","all"],act:["all","inst","pre","neu","gap","nob","soon","past","nofile"],home:["all","delay","nofile"],com:["all","soon","inc","notech","nofile"],meter:["all","nofile"]};
+const xRows2=t=>[...X.rows.values()].filter(r=>r.tab===t).sort((a,b)=>(a.added?1e9+a.added.at/1e3:a.pos||0)-(b.added?1e9+b.added.at/1e3:b.pos||0));
+const xHead=(t,k)=>k==="@board"?"בלוח שלנו":k==="@pv"?"תוקף PV":k==="@file"?"תיק":k==="@add"?"":k==="@name"?"לקוח":k==="@sys"?"מערכת":k==="@rest"?"פרטים":((X.tabs[t]||{cols:[]}).cols.find(c=>c.k===k)||{}).l||k;
+async function loadXl(){if(X.busy)return X.busy;return X.busy=(async()=>{try{const d=await HZ.xl.get(X.seq);if(!role)return;X.edit=!!d.edit&&W();for(const t of d.tabs)X.tabs[t.tab]=t;for(const r of d.rows){if(r.gone)X.rows.delete(r.id);else X.rows.set(r.id,r);}
+    const ch=d.rows.length||d.tabs.length||!X.ok;X.seq=d.seq;X.ok=X.rows.size>0;if(ch){xIx=null;renderXl();}}catch(e){if(X.tab)toast("הטבלה לא התעדכנה. בדקו את החיבור");if(X.ok||!e||e.code!=="unavailable")logErr(why(e),"xl get");}finally{X.busy=null;}})();}
+const xLoop=()=>{clearInterval(X.t);X.t=setInterval(()=>{if(X.tab&&!document.hidden&&!$("xlBox").querySelector(".xin"))loadXl();},45000);};
+function setXl(t){X.tab=t;X.q="";X.lim=60;X.sort=null;renderXl();if(t)loadXl();}
+function renderXl(){const on=X.ok&&isOffice(),N=$("xlTabs"),B=$("xlBox");if(!on)X.tab="";N.hidden=!on;B.hidden=!X.tab;document.body.classList.toggle("xlon",!!X.tab);if(!on)return;
+  const cnt={};for(const r of X.rows.values())cnt[r.tab]=(cnt[r.tab]||0)+1;
+  N.innerHTML=[["","לוח ותיקים","#1b3a8a"],...XTB].map(([k,l,c])=>`<button type="button" role="tab" data-xtab="${k}" aria-selected="${X.tab===k}" style="--c:${c}">${l}${k?`<b>${cnt[k]||0}</b>`:""}</button>`).join("");
+  if(!X.tab)return;if(B.dataset.t!==X.tab||!$("xlTable")){B.dataset.t=X.tab;B.innerHTML=`<div class="xfl" id="xlF"></div><div id="xlC"></div><div class="xw" id="xlTable"></div><div class="xbar" id="xlBar"></div>`;}
+  B.style.setProperty("--c",XTB.find(x=>x[0]===X.tab)[2]);drawXl();}
+function xList(){const f=(XF[X.f[X.tab]||"all"]||XF.all)[1],w=nq(X.q.trim()).split(/\s+/).filter(Boolean);let L=xRows2(X.tab).filter(f);
+  if(w.length)L=xRows2(X.tab).filter(r=>{const h=nq([...new Set([...Object.keys(r.base||{}),...Object.keys(r.pend||{})])].map(c=>xv(r,c)).join(" "));return hasAll(h,w);});
+  if(X.sort){const[c,d]=X.sort,g=r=>c==="@pv"?xIso(xEnd(r)):c==="@name"?xNm(r):c==="@board"?(xInst2(r)||{}).status||"":xIso(xv(r,c))||xv(r,c),num=s=>/^-?\d+(\.\d+)?$/.test(s);
+    L=L.map(r=>[r,g(r)]).sort(([,a],[,b])=>!a-!b||d*(num(a)&&num(b)?a-b:String(a).localeCompare(String(b),"he"))).map(x=>x[0]);}return L;}
+const xBadge=(r,c)=>r.conf&&c in r.conf?'<em class="xcf">שונה גם באקסל</em>':r.pend&&r.pend[c]?`<em class="xpe" title="${esc(r.pend[c].by||"")} · ${fmtD(r.pend[c].at)}">⏳ ממתין לאקסל</em>`:"";
+const xCell=(r,c,h)=>`<td ${X.edit?`class="xe" tabindex="0"`:""} data-xc="${c}">${h===undefined?esc(xShow(xv(r,c))):h}${xBadge(r,c)}</td>`;
+const XST={"בהתקנה":"#eab308","טרום התקנה":"#2a8cf0","חדשה":"#64748b"},xSt=(l,c)=>`<span class="xst" style="--c:${c}">${esc(l)}</span>`;
+function xTd(r,k){const t=r.tab;
+  if(k==="@board"){const i=xInst2(r),g=xGap(r);return `<td>${i?`<button type="button" class="xst" style="--c:${(ISC[i.status]||ISC.planned).c}" data-inst="${esc(i.id)}">${esc((ISC[i.status]||ISC.planned).l)}</button>${g?'<em class="xcf">סטטוס שונה</em>':""}`:xAdd(r)}</td>`;}
+  if(k==="@add"){const i=xInst2(r);return `<td>${i?`<button type="button" class="lnk" data-inst="${esc(i.id)}">✓ בלוח</button>`:xAdd(r)}</td>`;}
+  if(k==="@pv")return `<td>${xEndHtml(xEnd(r),r)}</td>`;
+  if(k==="@file"){const c=xFile(r);return `<td>${c?`<button type="button" class="lnk" data-open="${esc(c.id)}">תיק</button>`:X.edit?`<button type="button" class="btn sm" data-xlink="${esc(r.id)}">קישור לתיק</button>`:""}</td>`;}
+  if(k==="@name"||k==="A"&&t!=="meter"){const c=xNmC(r),sub=[xTw(r),t==="act"?xv(r,"K"):t==="com"?xv(r,"C"):""].filter(Boolean).join(" · ");return `<td class="xn"><button type="button" class="xrow" data-xrow="${esc(r.id)}" title="כל הפרטים">⋯</button><b>${esc(xNm(r)||"ללא שם")}</b>${xBadge(r,c)}<small>${esc(sub)}</small>${r.added?'<em class="xpe">⏳ שורה חדשה, ממתינה לאקסל</em>':""}${r.del?'<em class="xcf">סומן למחיקה</em>':""}</td>`;}
+  if(k==="@sys"){const c=(r.meta||{}).sys;return c?xCell(r,c):"<td></td>";}
+  if(k==="@rest"){const m=r.meta||{};return `<td class="xr">${esc(Object.keys(r.base||{}).filter(c=>![m.name,m.town,m.sys].includes(c)).map(c=>xShow(xv(r,c))).filter(Boolean).join(" · "))}</td>`;}
+  if(t==="act"&&k==="C")return xCell(r,k,xv(r,k)?xSt(xv(r,k),XST[xv(r,k)]||"#64748b"):"");
+  if(t==="p90"&&k==="G"||t==="com"&&k==="I")return xCell(r,k,xEnd(r)?xEndHtml(xv(r,k),r):undefined);
+  return xCell(r,k);}
+const xAdd=r=>W()?`<button type="button" class="btn sm ok" data-xboard="${esc(r.id)}">+ שיבוץ</button>`:'<span class="hint">אין בלוח</span>';
+function drawXl(){const t=X.tab;if(!t||!$("xlTable"))return;const T=X.tabs[t]||{cols:[]},cf=X.f[t]||"all",A=xRows2(t),L=xList(),used=X.all?T.cols.filter(c=>c.l||A.some(r=>xv(r,c.k))).map(c=>c.k):XM[t];
+  const F=XFT[t].concat(["pend","del"].filter(k=>A.some(XF[k][1])));
+  if(document.activeElement!==$("xlQ"))$("xlF").innerHTML=F.map(k=>`<button type="button" class="${k==="gap"||k==="past"?"r":k==="soon"?"o":""}" data-xf="${k}" aria-pressed="${!X.q&&cf===k}">${XF[k][0]}<b>${A.filter(XF[k][1]).length}</b></button>`).join("")+`<input id="xlQ" type="search" placeholder="חיפוש בלשונית" aria-label="חיפוש בלשונית" value="${esc(X.q)}">`;
+  const CF=A.filter(r=>r.conf);$("xlC").innerHTML=CF.slice(0,20).map(r=>Object.keys(r.conf).map(c=>`<div class="xconf"><span><b>${esc(xNm(r))}</b> · ${esc(xHead(t,c))}: שונה גם באקסל. כאן "${esc(xShow(xv(r,c)))}", באקסל "${esc(xShow(r.conf[c])||"ריק")}"</span>${X.edit?`<button type="button" class="btn sm ok" data-xsolve="1" data-id="${esc(r.id)}" data-c="${c}">להשאיר את שלנו</button><button type="button" class="btn sm" data-xsolve="" data-id="${esc(r.id)}" data-c="${c}">לקחת מהאקסל</button>`:""}</div>`).join("")).join("");
+  $("xlTable").innerHTML=L.length?`<table class="xt"><thead><tr>${used.map(k=>{const s=X.sort&&X.sort[0]===k;return `<th>${k==="@file"||k==="@add"||k==="@rest"||k==="@sys"?esc(xHead(t,k)):`<button type="button" data-xsort="${k}">${esc(xHead(t,k))}${s?X.sort[1]>0?" ▲":" ▼":""}</button>`}</th>`;}).join("")}</tr></thead><tbody>${L.slice(0,X.lim).map(r=>`<tr data-xid="${esc(r.id)}" class="${r.del?"xd":""}">${used.map(k=>X.all?(k===xNmC(r)?xCell(r,k,`<b>${esc(xNm(r))}</b>`):xCell(r,k)):xTd(r,k)).join("")}</tr>`).join("")}</tbody></table>${L.length>X.lim?`<button type="button" class="btn" data-xmore style="width:100%;margin-top:8px">עוד ${L.length-X.lim} שורות</button>`:""}`:'<div class="empty">אין שורות שמתאימות לסינון.</div>';
+  $("xlBar").innerHTML=(X.edit?`<button type="button" class="btn sm ok" data-xnew>+ שורה חדשה</button><button type="button" class="btn sm" data-xundo ${X.undo.length?"":"disabled"}>↶ ביטול שינוי אחרון</button>`:"")+`<button type="button" class="btn sm" data-xlog>לוג שינויים</button><button type="button" class="btn sm" data-xall aria-pressed="${X.all}">${X.all?"עמודות עיקריות":"כל העמודות"}</button><span class="hint">${L.length} שורות · נקרא מהאקסל ${T.at?fmtD(Date.parse(T.at))+" "+new Date(T.at).toTimeString().slice(0,5):""}${X.edit?" · לחיצה על תא פותחת אותו לעריכה":" · צפייה בלבד"}</span>`;}
+const xNorm=(t,c,v)=>{v=String(v).trim();return /מועד|תאריך|תום|סיום/.test(xHead(t,c))&&xIso(v)||v;};
+// שמירת תא: מיד במסך, ואם השרת סירב – חוזר לערך הקודם
+async function xSave(r,c,val,noUndo){const was=xv(r,c),v=xNorm(r.tab,c,val);if(v===was)return true;const old=r.pend?{...r.pend}:undefined,b=(r.base||{})[c]||"";
+  const p={...(r.pend||{})};if(v===b&&!r.added)delete p[c];else p[c]={v,was:b,by:myNm,at:now()};r.pend=Object.keys(p).length?p:undefined;xIx=null;drawXl();
+  try{await HZ.xl.edit(r.id,c,was,v);if(!noUndo)X.undo.push({id:r.id,c,from:v,to:was});await loadXl();drawXl();return true;}
+  catch(e){r.pend=old;xIx=null;drawXl();if(e&&e.code==="conflict"){toast("מישהו שינה את התא הזה עכשיו. הערך המעודכן מוצג, אפשר לנסות שוב");loadXl();}else{logErr(why(e),"xl save");toast(e&&e.code==="permission_denied"?"אין הרשאה לערוך את הטבלה":"השינוי לא נשמר. בדקו את החיבור ונסו שוב");}return false;}}
+function xOpts(t,c){const n={};for(const r of X.rows.values())if(r.tab===t){const v=xv(r,c);if(v&&v.length<=40&&!xIso(v))n[v]=(n[v]||0)+1;}const L=Object.entries(n).sort((a,b)=>b[1]-a[1]).filter(x=>x[1]>1).slice(0,12).map(x=>x[0]);return L;}
+function xEdit(td){const tr=td.closest("[data-xid]"),r=X.rows.get(tr.dataset.xid),c=td.dataset.xc;if(!r||!X.edit||td.querySelector(".xin"))return;const v=xShow(xv(r,c)),long=v.length>40||/מטלות|הערות/.test(xHead(r.tab,c)),o=long?[]:xOpts(r.tab,c);
+  td.innerHTML=(long?`<textarea class="xin" rows="3" maxlength="2000">${esc(v)}</textarea>`:`<input class="xin" maxlength="2000" value="${esc(v)}">`)+(o.length?`<div class="xop">${o.map(x=>`<button type="button" data-xpick="${esc(x)}">${esc(x)}</button>`).join("")}</div>`:"");
+  const i=td.querySelector(".xin");let done=false;const end=s=>{if(done)return;done=true;const val=i.value;if(s&&val.trim()!==v)xSave(r,c,val);else drawXl();};
+  i.focus();if(i.select)i.select();i.addEventListener("keydown",e=>{if(e.key==="Escape"){e.stopPropagation();end(false);}else if(e.key==="Enter"&&!(long&&e.shiftKey)){e.preventDefault();end(true);}});i.addEventListener("blur",()=>setTimeout(()=>end(true),120));
+  td.querySelectorAll("[data-xpick]").forEach(b=>b.addEventListener("pointerdown",e=>{e.preventDefault();i.value=b.dataset.xpick;end(true);}));}
+// כל הפרטים של שורה (או שורה חדשה)
+function xForm(t,r){const T=X.tabs[t]||{cols:[]},E=X.edit&&!(r&&r.del),C=T.cols.filter(c=>c.l||r&&xv(r,c.k)),f=r&&xFile(r),R=E?"":"readonly";
+  mini(`<div class="shead"><h2>${r?esc(xNm(r)||"ללא שם"):"שורה חדשה – "+esc(T.title||"")}</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
+  ${r?`<div class="linkrow">${f?`<button class="btn sm" type="button" data-open="${esc(f.id)}" data-closemini>תיק: ${esc(f.name||"")}</button>`:'<span class="tag miss">לא מקושר לתיק</span>'}${E?`<button class="btn sm" type="button" data-xlink="${esc(r.id)}">${f?"החלפת הקישור":"קישור לתיק"}</button>`:""}</div>`:""}
+  ${t==="meter"?'<p class="hint">בלשונית הזו השורות באקסל לא כתובות כולן לפי אותן כותרות. השם שליד כל שדה הוא כותרת העמודה באקסל.</p>':""}
+  <div class="grid" id="xlForm">${C.map(c=>{const v=r?xShow(xv(r,c.k)):"",lg=v.length>40||/מטלות|הערות/.test(c.l);return `<label class="f ${lg?"full":""}">${esc(c.l||"עמודה "+c.k)}${lg?`<textarea data-xk="${c.k}" maxlength="2000" ${R}>${esc(v)}</textarea>`:`<input data-xk="${c.k}" maxlength="2000" value="${esc(v)}" ${R}>`}</label>`;}).join("")}</div>
+  <p class="hint" id="xlMsg" role="status"></p><div class="actions">${r&&X.edit?`<button class="btn sm danger" type="button" data-xdel="${esc(r.id)}" data-on="${r.del?"":1}">${r.del?"ביטול הסימון למחיקה":r.added?"מחיקת השורה":"סימון למחיקה"}</button>`:"<span></span>"}${E?`<button class="btn primary" type="button" data-xform="${r?esc(r.id):""}" data-t="${t}">שמירה</button>`:""}</div>`,XTB.find(x=>x[0]===t)[2]);$("miniSheet").classList.remove("narrow");}
+async function xFormSave(b){const id=b.dataset.xform,t=b.dataset.t,F=[...$("xlForm").querySelectorAll("[data-xk]")],m=$("xlMsg");b.disabled=true;m.textContent="שומר…";
+  if(!id){const v={};F.forEach(e=>{const x=xNorm(t,e.dataset.xk,e.value);if(x)v[e.dataset.xk]=x;});if(!v.A&&t!=="meter"){m.textContent="צריך למלא שם לקוח";b.disabled=false;return;}
+    try{await HZ.xl.add(t,v);closeMini();X.f[t]="all";await loadXl();toast("השורה נוספה. תיכתב לאקסל בסבב הקרוב",true);}catch(e){logErr(why(e),"xl add");m.textContent="השורה לא נשמרה. נסו שוב";b.disabled=false;}return;}
+  const r=X.rows.get(id);for(const e of F){if(!X.rows.has(id))break;const k=e.dataset.xk;if(e.value.trim()!==xShow(xv(X.rows.get(id),k))&&!await xSave(X.rows.get(id)||r,k,e.value)){m.textContent="חלק מהשדות לא נשמרו. נסו שוב";b.disabled=false;return;}}closeMini();}
+function xLinkBox(id,q){const r=X.rows.get(id);if(!r)return;mini(`<div class="shead"><h2>קישור לתיק – ${esc(xNm(r))}</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p class="hint">${esc([xTw(r),xPv2(r)].filter(Boolean).join(" · "))}</p><label class="f">חיפוש תיק<input id="xlLq" value="${esc(q===undefined?xNm(r).split(/\s+/).slice(0,2).join(" "):q)}"></label><div id="xlLr"></div><div class="actions"><button class="btn sm" type="button" data-xl2="-" data-id="${esc(id)}">אין לו תיק</button><span></span></div>`);
+  const d=()=>{const w=nq($("xlLq").value.trim()).split(/\s+/).filter(Boolean),L=w.length?rows.filter(x=>hasAll(hayClient(x),w)).slice(0,12):[];$("xlLr").innerHTML=L.map(x=>`<div class="cand"><span><b>${esc(x.name)}</b> · ${esc(x.address||"")}${x.soNumber?" · "+esc(x.soNumber):""}</span><button class="btn sm ok" type="button" data-xl2="${esc(x.id)}" data-id="${esc(id)}">זה התיק</button></div>`).join("")||'<p class="hint">לא נמצא תיק. אפשר לחפש לפי שם, יישוב או מספר.</p>';};$("xlLq").oninput=d;d();}
+async function xHist(){const t=X.tab;mini(`<div class="shead"><h2>לוג שינויים – ${esc((X.tabs[t]||{}).title||"")}</h2><button class="btn sm" type="button" data-closemini>✕</button></div><div id="xlH">טוען…</div>`);$("miniSheet").classList.remove("narrow");const K={edit:"שינוי",excel:"שונה באקסל",add:"שורה חדשה",del:"סימון למחיקה",undel:"ביטול מחיקה",solve:"הכרעה"};
+  try{const L=await HZ.xl.history(t);if($("xlH"))$("xlH").innerHTML=L.length?L.map(x=>{const r=X.rows.get(x.row_id);return `<div class="xlg"><b>${esc(r?xNm(r):"שורה שהוסרה")}</b> · ${esc(x.name||"")} · ${fmtD(Date.parse(x.at))} ${new Date(x.at).toTimeString().slice(0,5)}<br>${esc(K[x.kind]||x.kind)}${x.col?` · ${esc(xHead(t,x.col))}: <s>${esc(xShow(x.old||"")||"ריק")}</s> ← <b>${esc(xShow(x.new||"")||"ריק")}</b>`:""}</div>`;}).join(""):'<p class="hint">אין שינויים עדיין.</p>';}catch(e){logErr(why(e),"xl log");if($("xlH"))$("xlH").textContent="לא ניתן לטעון כרגע";}}
+// מה שדרור רשם על המערכת, בתוך חלון ההתקנה
+function xlInstBox(i,cl){if(!X.ok||!isOffice())return"";const L=[...X.rows.values()].filter(r=>r.tab==="act"&&(cl?xFile(r)===cl:sqName(xNm(r))===sqName(i.name)&&sqName(i.name)));if(L.length!==1)return"";const r=L[0],e=xEnd(r),d=xDays(e),S=["C","U","W","D","AB","M","E","F"].filter(c=>xv(r,c));
+  return `<section class="blk"><h3>מהאקסל של דרור <button class="btn sm" type="button" data-xrow="${esc(r.id)}">כל הפרטים</button></h3>${d!==null&&d<=90?`<p class="tag miss" style="display:inline-block;margin:0 0 8px">תוקף ה־PV ${d<0?"עבר":"נגמר בעוד "+d+" ימים"} (${esc(xShow(xIso(e)))})</p>`:""}<div class="xkv">${S.map(c=>`<div ${/מטלות|הערות/.test(xHead("act",c))?'class="w"':""}><small>${esc(xHead("act",c))}</small>${esc(xShow(xv(r,c)))}</div>`).join("")}</div></section>`;}
+document.addEventListener("click",async e=>{const t=e.target,g=s=>t.closest(s);let b;
+  if((b=g("[data-xtab]"))){setXl(b.dataset.xtab);return;}
+  if(X.tab&&(g("[data-stage]")||g("[data-qhit]")&&!g("[data-open],[data-inst]"))){setXl("");return;}
+  if((b=g("[data-xf]"))){X.f[X.tab]=b.dataset.xf;X.q="";X.lim=60;drawXl();return;}
+  if((b=g("[data-xsort]"))){const k=b.dataset.xsort;X.sort=X.sort&&X.sort[0]===k?(X.sort[1]>0?[k,-1]:null):[k,1];drawXl();return;}
+  if(g("[data-xmore]")){X.lim+=200;drawXl();return;}
+  if(g("[data-xall]")){X.all=!X.all;X.sort=null;drawXl();return;}
+  if((b=g("[data-xsolve]"))){b.disabled=true;try{await HZ.xl.solve(b.dataset.id,b.dataset.c,!!b.dataset.xsolve);await loadXl();}catch(x){logErr(why(x),"xl solve");toast("הבחירה לא נשמרה, נסו שוב");b.disabled=false;}return;}
+  if((b=g("[data-xrow]"))){const r=X.rows.get(b.dataset.xrow);if(r)xForm(r.tab,r);return;}
+  if(g("[data-xnew]")){xForm(X.tab,null);return;}
+  if((b=g("[data-xform]"))){xFormSave(b);return;}
+  if(g("[data-xlog]")){xHist();return;}
+  if((b=g("[data-xundo]"))){const u=X.undo.pop(),r=u&&X.rows.get(u.id);b.disabled=true;if(r&&xv(r,u.c)===u.from)await xSave(r,u.c,u.to,true);else toast("אין מה לבטל, התא השתנה מאז");drawXl();return;}
+  if((b=g("[data-xlink]"))){xLinkBox(b.dataset.xlink);return;}
+  if((b=g("[data-xl2]"))){b.disabled=true;try{await HZ.xl.link(b.dataset.id,b.dataset.xl2);closeMini();await loadXl();}catch(x){logErr(why(x),"xl link");b.disabled=false;toast("הקישור לא נשמר, נסו שוב");}return;}
+  if((b=g("[data-xdel]"))){if(b.dataset.on&&!b.dataset.sure){b.dataset.sure=1;b.textContent=X.rows.get(b.dataset.xdel)?.added?"כן, למחוק":"כן, לסמן (האקסל לא נמחק)";return;}b.disabled=true;try{await HZ.xl.del(b.dataset.xdel,!!b.dataset.on);closeMini();await loadXl();}catch(x){logErr(why(x),"xl del");b.disabled=false;toast("לא נשמר, נסו שוב");}return;}
+  if((b=g("[data-xboard]"))){const r=X.rows.get(b.dataset.xboard);if(!r)return;const c=xFile(r),a=r.tab==="act";showInstall(null,{name:c&&c.name||xNm(r),clientId:c?c.id:"",kw:a?xv(r,"L"):r.tab==="com"?xv(r,"E"):"",inverter:a?xv(r,"M"):r.tab==="com"?xv(r,"L"):"",panel:a?[xv(r,"R"),xv(r,"S")].filter(Boolean).join(" "):"",installer:a?xv(r,"V"):"",status:a&&xv(r,"C")==="בהתקנה"?"inprogress":"planned",month:ym(new Date())});return;}
+  if((b=g("#xlTable td[data-xc]"))&&!g("button,.xin,.xop"))xEdit(b);
+});
+document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key==="F2")&&e.target.matches&&e.target.matches("#xlTable td.xe")){e.preventDefault();xEdit(e.target);}});
+document.addEventListener("input",e=>{if(e.target.id==="xlQ"){X.q=e.target.value;X.lim=60;drawXl();}});
+
 /* ---------- start ---------- */
 async function start(){
   if("serviceWorker"in navigator){const sw=navigator.serviceWorker;let had=!!sw.controller,seen=Date.now();
@@ -1665,7 +1781,7 @@ let wantOpen=new URLSearchParams(location.search).get("c");if(wantOpen)history.r
 // "i:<id>" בהתראה = התקנה בלוח, ולא תיק
 function openInst(){if(!wantOpen||!wantOpen.startsWith("i:"))return false;const id=wantOpen.slice(2);if(isOffice()&&installs.some(x=>x.id===id)){wantOpen=null;closeFile();showInstall(id);}return true;}
 function openWhenLoaded(id){wantOpen=id;if(role)HZ.pull().catch(()=>{}).then(()=>{if(openInst())return;if(wantOpen&&rows.some(r=>r.id===wantOpen)){closeMini();openFile(wantOpen);}wantOpen=null;});}
-function end(){subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
+function end(){subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];clearInterval(X.t);X.seq=0;X.ok=false;X.tab="";X.edit=false;X.rows.clear();X.tabs={};X.undo=[];renderXl();closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
 function gate(st,msg){
   document.body.classList.add("locked");
   const T={check:"טוען…",blocked:"המשתמש הזה מוקפא. לבירור אפשר לפנות לנדב.",none:"למשתמש הזה אין הרשאה לאפליקציה. לבירור אפשר לפנות לנדב.",err:"לא ניתן להתחבר לשרת כרגע.",offline:"אין חיבור לאינטרנט."};
@@ -1692,6 +1808,7 @@ function begin(){
   if(officeRole()){
     on(db.doc("settings/main"),s=>{settings=s.exists?{...s.data()}:{};});
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon("inbox");autoMatch();});
+    setTimeout(()=>{if(role)loadXl();},3000);xLoop();
     on(db.collection("notifications"),s=>{notifs=all(s);renderSoon("notifs");});
     on(db.collection("installs"),s=>{installs=all(s);renderSoon("installs");openInst();});
   }
