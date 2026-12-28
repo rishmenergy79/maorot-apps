@@ -1501,7 +1501,8 @@ document.addEventListener("click",async e=>{
     closeMini();return;}
   const od=t.closest("[data-old]");if(od){const id=od.dataset.cid||openId,r=rows.find(x=>x.id===id);if(!r)return;const k=od.dataset.old,v=!stepOn(r,k),prev={[k]:r[k],[k+"At"]:r[k+"At"]};
     Object.assign(r,{[k]:v,[k+"At"]:v?now():null});renderList();if(isOffice()){renderAppr();renderReady();renderAlerts();}if(openId===id)renderFile();
-    if(!(await patch(id,{[k]:v,[k+"At"]:v?now():null}))){Object.assign(r,prev);renderList();if(isOffice()){renderAppr();renderReady();renderAlerts();}if(openId===id)renderFile();toast("השמירה נכשלה – נסו שוב");}return;}
+    if(!(await patch(id,{[k]:v,[k+"At"]:v?now():null,...(k==="simApproved"?{simApprovedOff:v?null:now()}:{})}))) // simApprovedOff: the scheduled task must not mark again what the office cancelled
+    {Object.assign(r,prev);renderList();if(isOffice()){renderAppr();renderReady();renderAlerts();}if(openId===id)renderFile();toast("השמירה נכשלה – נסו שוב");}return;}
   if(t.closest("[data-delask]")){$("delZone").innerHTML=`למחוק את התיק לצמיתות? <button class="btn sm danger" type="button" data-delyes>כן, למחוק</button>`;return;}
   if(t.closest("[data-delyes]")){try{await db.collection("clients").doc(openId).delete();closeFile();}catch(_){}return;}
   if(t.id==="addBtn"){const max=rows.reduce((m,r)=>Math.max(m,+r.order||0),0);try{const ref=await db.collection("clients").add({name:"",order:max+1,createdAt:now(),pvApproved:false,measured:false,simReady:false,simApproved:false,otherCheck:false});openId=ref.id;setTimeout(()=>openFile(ref.id),300);}catch(_){}return;}
