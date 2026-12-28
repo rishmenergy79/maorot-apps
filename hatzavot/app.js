@@ -180,7 +180,7 @@ function renderPanelSwitch(){
   $("officeView").hidden=!isOffice();
   document.querySelector(".seg").hidden=!officeRole();
   $("usrBtn").hidden=!(role==="manager"&&isOffice());$("whoBtn").textContent="👤 "+(myNm||"החשבון שלי");
-  $("subLine").textContent=isOffice()?"פאנל משרד – שליטה, התראות ולוח ביצוע":"פאנל שטח";
+  
   $("addBtn").hidden=!(W()&&isOffice());$("pvAddBtn").hidden=!(W()&&isOffice());$("setBtn").hidden=!(W()&&isOffice());
 }
 
@@ -1842,7 +1842,7 @@ function gate(st,msg){
   $("gateBox").innerHTML=st==="login"||st==="blocked"||st==="none"?`<h2>כניסה למערכת</h2>${T[st]?`<p role="alert" style="color:var(--bad)">${T[st]}</p>`:""}<form id="gForm"><label class="f" style="margin-bottom:10px">שם משתמש או מייל<input id="gLogin" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>${pw("gPw","סיסמה","current-password")}<p class="hint" id="gMsg" role="alert" style="color:var(--bad)">${esc(msg||"")}</p><button class="btn primary" style="width:100%" id="gGo">כניסה</button></form><p class="hint" style="margin:12px 0 0">שכחתם סיסמה? נדב יכול להגדיר לכם חדשה.</p>`
    :st==="bio"?`<h2>שלום ${esc(bx?bx.name:"")}</h2><button class="btn primary" style="width:100%;min-height:56px" type="button" id="gBio">כניסה עם טביעת אצבע או זיהוי פנים</button><p class="hint" id="gBioMsg" role="alert" style="color:var(--bad)"></p><button class="btn" style="width:100%" type="button" id="gPwd">כניסה עם סיסמה</button>`
    :st==="newpw"?`<h2>שלום ${esc(myNm)}</h2><p>זו הכניסה הראשונה. בחרו סיסמה משלכם.</p><form id="nForm">${pw("gnPw","סיסמה חדשה (8 תווים ומעלה)","new-password")}${pw("gnPw2","שוב, לאימות","new-password")}<p class="hint" id="gnMsg" role="alert"></p><button class="btn primary" style="width:100%">שמירה וכניסה</button></form>`
-   :`<h2>הצבות וכניסה לפרויקט</h2><p role="status">${T[st]}</p>${st==="err"||st==="offline"?'<button class="btn primary" type="button" data-reload>ניסיון נוסף</button>':""}`;
+   :`<h2 dir="ltr" style="text-align:center">RayOps</h2><p class="hint" style="text-align:center;margin-top:-6px">תפעול · הצבות · סטטוס</p><p role="status">${T[st]}</p>${st==="err"||st==="offline"?'<button class="btn primary" type="button" data-reload>ניסיון נוסף</button>':""}`;
 }
 $("gateBox").addEventListener("click",e=>{if(e.target.closest("[data-reload]"))location.reload();if(e.target.id==="gBio")bioEnter(false);if(e.target.id==="gPwd")gate("login");});
 $("gateBox").addEventListener("submit",async e=>{e.preventDefault();

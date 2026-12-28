@@ -1,7 +1,7 @@
 // שומר את מסך האפליקציה כדי שייפתח מיד גם בקליטה חלשה.
 // נתונים וקבצים של לקוחות לא נשמרים כאן.
-const CACHE = "hatzavot-245dde044e";
-const SHELL = ["index.html", "lib/supabase.js?v=cd6b2c2015", "config.js?v=0aa6f50b72", "backend.js?v=8d11693b65", "app.js?v=99a017ac81", "logo.png", "icons/icon-192.png",
+const CACHE = "hatzavot-339a6010eb";
+const SHELL = ["index.html", "lib/supabase.js?v=cd6b2c2015", "config.js?v=0aa6f50b72", "backend.js?v=6a37f98aa3", "app.js?v=98a0dea6c2", "logo.png", "icons/icon-192.png",
   "fonts/heebo-he.woff2", "fonts/heebo-la.woff2", "fonts/Futurism-Bold.woff2", "fonts/Futurism-Regular.woff2"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, { cache: "no-cache" })).catch(x => { if (/\.(html|js)/.test(u)) throw x; }))))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys()
@@ -21,7 +21,7 @@ self.addEventListener("push", e => {
   let d = {}; try { d = e.data.json(); } catch (_) {}
   // an open screen refreshes at once
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(ws => ws.forEach(w => w.postMessage({ pull: 1 }))));
-  e.waitUntil(self.registration.showNotification(d.title || "הצבות וכניסה לפרויקט", { body: d.body || "", icon: "icons/icon-192.png", badge: "icons/badge-96.png", dir: "rtl", lang: "he", tag: (d.c || "hz") + (d.title || ""), renotify: true, vibrate: [200, 100, 200], data: { c: d.c || "" } }));
+  e.waitUntil(self.registration.showNotification(d.title || "RayOps", { body: d.body || "", icon: "icons/icon-192.png", badge: "icons/badge-96.png", dir: "rtl", lang: "he", tag: (d.c || "hz") + (d.title || ""), renotify: true, vibrate: [200, 100, 200], data: { c: d.c || "" } }));
 });
 self.addEventListener("notificationclick", e => {
   e.notification.close(); const c = e.notification.data && e.notification.data.c;

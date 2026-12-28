@@ -171,7 +171,7 @@
     get() { try { return JSON.parse(localStorage.getItem(BK)); } catch (_) { return null; } },
     async ok() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (_) { return false; } },
     async on(me) {
-      const c = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { id: location.hostname, name: "מאורות – הצבות" }, user: { id: new TextEncoder().encode(me.id), name: me.login || me.name, displayName: me.name },
+      const c = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { id: location.hostname, name: "RayOps" }, user: { id: new TextEncoder().encode(me.id), name: me.login || me.name, displayName: me.name },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], timeout: 60000, attestation: "none",
         authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" } } });
       localStorage.setItem(BK, JSON.stringify({ uid: me.id, name: me.name, id: b64u(c.rawId) }));

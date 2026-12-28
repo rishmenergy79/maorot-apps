@@ -1,7 +1,7 @@
 {
   "id": "/maorot-apps/hatzavot/",
-  "name": "מאורות – הצבות וכניסה לפרויקט",
-  "short_name": "הצבות",
+  "name": "RayOps – תפעול · הצבות · סטטוס",
+  "short_name": "RayOps",
   "lang": "he", "dir": "rtl",
   "start_url": "./", "scope": "./", "display": "standalone",
   "background_color": "#1a2b55", "theme_color": "#1b3a8a",
