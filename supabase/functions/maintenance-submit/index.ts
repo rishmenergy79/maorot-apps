@@ -12,6 +12,7 @@
 //   { action: "prepare", token, mode: "edit", id, version, date, files: [names] }
 //       -> { ok, id, base, uploads: [{ name, path, signedUrl }] }
 //       The browser PUTs each file to its signedUrl.
+//   { action: "restore", token, id }  brings the photos of an old report back before an edit
 //   { action: "create", token, id, row }
 //       -> { ok, id }   inserts the report row with the service role.
 //
@@ -308,6 +309,28 @@ async function create(body: Record<string, unknown>, claims: Claims) {
   return { ok: true, id };
 }
 
+// Photos of an old report are kept in OneDrive. Before an edit they are brought back to
+// the storage, where list-reports signs links to them as always.
+async function restore(body: Record<string, unknown>, claims: Claims) {
+  if (claims.role !== "office") throw new HttpError(403, "only office users can edit reports");
+  const id = String(body.id ?? "");
+  if (!EXISTING_ID_RE.test(id)) throw new HttpError(400, "bad id");
+  const { data, error } = await admin.from(TABLE).select("photos").eq("id", id).maybeSingle();
+  if (error) throw new HttpError(500, "lookup failed");
+  if (!data) throw new HttpError(404, "report not found");
+  const names = Object.values((data.photos ?? {}) as Record<string, unknown>).flatMap((l) => Array.isArray(l) ? l : [])
+    .map((p) => (p as Record<string, unknown>)?.path).filter((p) => typeof p === "string");
+  if (!names.length) return { ok: true, left: 0 };
+  const { data: c } = await admin.from("hz_config").select("value").eq("key", "cron").maybeSingle();
+  const r = await fetch(SUPABASE_URL + "/functions/v1/onedrive-bridge", {
+    method: "POST", headers: { "x-hz-cron": String(c?.value ?? ""), "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "restore", names }), signal: AbortSignal.timeout(90000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new HttpError(502, "archive not available");
+  return { ok: true, restored: j.restored, left: j.left };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   if (req.method !== "POST") return json(req, 405, { ok: false, error: "method not allowed" });
@@ -323,6 +346,7 @@ Deno.serve(async (req) => {
     const claims = await verifyToken(body.token);
     if (body.action === "prepare") return json(req, 200, await prepare(body, claims));
     if (body.action === "create") return json(req, 200, await create(body, claims));
+    if (body.action === "restore") return json(req, 200, await restore(body, claims));
     throw new HttpError(400, "unknown action");
   } catch (e) {
     if (e instanceof HttpError) return json(req, e.status, { ok: false, error: e.message });
