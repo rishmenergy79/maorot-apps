@@ -168,7 +168,7 @@ async function withBusy(key,fn){busy[key]=true;renderFile();try{await fn();}catc
 // התראות כלליות: לכל משתמש משרד מהרגע שנוצר, וסימון "נקרא" לכל אחד בנפרד (rd_<user id>). to="anna" הוא השם הישן של "המשרד"
 const nMine=n=>n.toUserId?!!me&&n.toUserId===me.id:n.to==="anna"||!n.to&&(!n.toRole||[].concat(n.toRole).includes(role));
 const nRead=n=>!!(n.read||me&&n["rd_"+me.id]),bellOff=()=>!!(me&&settings["bellOff_"+me.id]);
-function renderPipe(){if(isOffice()&&stageF==="comp")stageF="all";
+function renderPipe(){reqBar();if(isOffice()&&stageF==="comp")stageF="all";
   const cnt={};STAGES.forEach(s=>cnt[s.k]=0);
   rows.forEach(r=>{const s=stage(r);cnt[s]++;if(s!=="pool"&&missing(r).length)cnt.incomplete++;});
   if(!isOffice()){const o=fPick(rows.filter(r=>inField(r))),n=k=>o.filter(r=>fSt(r)===k).length;if(!["done","comp"].includes(stageF))stageF="all";
@@ -640,6 +640,7 @@ function renderList(){if(isOffice()&&stageF==="comp")stageF="all";
         ${field&&nav?`<a class="btn sm" href="${esc(nav)}" target="_blank" rel="noopener">ניווט</a>`:""}
         ${field?`<button class="btn sm" type="button" data-open="${esc(r.id)}" data-jump="report">${r.preRoof&&r.preRoof.at?"✓ דוח טרום־גג":"דוח טרום־גג"}</button>`:""}
         ${r.phone&&telHref(r.phone)?`<a class="btn sm" href="${telHref(r.phone)}" dir="ltr">${esc(r.phone)}</a>`:""}
+        ${isOffice()&&W()&&fieldSees(r)?`<button class="btn sm" type="button" data-docreq="${esc(r.id)}">${reqOpen(r)?"📄 ממתין לחגי":"📄 מסמכים מחגי"}</button>`:""}
         ${isOffice()&&W()?`<button class="btn sm" type="button" data-rmfile="${esc(r.id)}" style="color:var(--bad);margin-inline-start:auto">הסרת תיק</button>`:""}
       </div></article>`;}).join("")+(more>0?`<button class="btn" type="button" data-listall style="grid-column:1/-1">הצגת כל ${vis.length} התיקים (עוד ${more})</button>`:"");
 }
@@ -785,7 +786,7 @@ function renderFile(){
   </section>`:""}
 
   ${off?pkBlock(r):""}
-  ${off?`<section class="blk" id="sec-docs"><h3>מסמכים חתומים (חגי) ${issued(r).length?`<span class="chip" style="--c:var(--ok)">${issued(r).length}</span>`:""}</h3>${issued(r).map(d=>`<div class="linkrow">${fileLink({...d.file,at:d.at},d.label)}<span class="hint">${esc(d.byName||"")}${d.eyal?" · סומן: אייל ביצע ובדק":""}</span></div>`).join("")||'<p class="hint">עוד לא הונפקו.</p>'}${reqOpen(r)?`<p class="hint">נשלחה בקשה לחגי ${fmtD(r.docReq.at)}: ${esc(r.docReq.text)}</p>`:""}${w?`<button class="btn sm" type="button" data-docreq="${esc(r.id)}">בקשת מסמכים מחגי</button>`:""}</section>`:""}
+  ${off?`<section class="blk" id="sec-docs"><h3>מסמכים חתומים (חגי) ${issued(r).length?`<span class="chip" style="--c:var(--ok)">${issued(r).length}</span>`:""}</h3>${issued(r).map(d=>`<div class="linkrow">${fileLink({...d.file,at:d.at},d.label)}<span class="hint">${esc(d.byName||"")}${d.eyal?" · סומן: אייל ביצע ובדק":""}</span></div>`).join("")||'<p class="hint">עוד לא הונפקו.</p>'}${reqOpen(r)?`<p class="note"><b>ממתין לחגי:</b> ${esc(reqLeft(r).join(", "))} · ביקש/ה ${esc(r.docReq.byName||"")} ${fmtD(r.docReq.at)}</p>`:""}${w?`<div class="linkrow"><button class="btn sm primary" type="button" data-docreq="${esc(r.id)}">📄 ${reqOpen(r)?"שליחת בקשה חדשה":"בקשת מסמכים מחגי"}</button>${reqOpen(r)?`<button class="btn sm" type="button" data-docreqoff="${esc(r.id)}">ביטול הבקשה</button>`:""}</div>`:""}</section>`:""}
   <section class="blk" id="sec-entry"><h3>טופס כניסה לפרויקט <span class="chip" style="--c:${EF.submittedAt?"var(--ok)":EF.savedAt?"var(--g3)":"var(--g1)"}">${EF.submittedAt?"הוגש "+fmtD(EF.submittedAt):EF.savedAt?"טיוטה "+fmtD(EF.savedAt):"לא מולא"}</span></h3>
     <p class="hint" style="margin:0 0 8px">טופס מתקן – טרם ביצוע: בעל הנכס, פרטי מערכת וחשבון חשמל. נשמר עם לוג שינויים.</p>
     <div class="linkrow"><button class="btn sm blue" type="button" data-ef>${EF.savedAt?"פתיחת הטופס":"מילוי הטופס"}</button>${EF.savedAt?`<button class="btn sm" type="button" data-efcopy>העתקת הטופס כטקסט</button>`:""}</div>
@@ -1159,17 +1160,22 @@ document.addEventListener("click",async e=>{
 const DOCK=[["con","אישור קונסטרוקטור"],["elec","הצהרת חשמלאי מבצע"],["eng","הצהרת מהנדס חשמל"],["insp","טופס הגשת מתקן לבדיקה"]];
 const isHagai=()=>!!me&&!officeRole()&&norm(me.contractor)===norm("חגי");
 const issued=r=>(Array.isArray(r.issuedDocs)?r.issuedDocs:[]).slice().sort((a,b)=>b.at-a.at);
-const reqOpen=r=>r.docReq&&r.docReq.at&&!r.docReq.doneAt;
+const reqOpen=r=>!!(r.docReq&&r.docReq.at&&!r.docReq.doneAt&&!r.docReq.off);
+const reqKinds=r=>reqOpen(r)&&Array.isArray(r.docReq.kinds)?r.docReq.kinds.filter(k=>!issued(r).some(d=>d.kind===k&&d.at>=r.docReq.at)):[];
+const reqLeft=r=>Array.isArray((r.docReq||{}).kinds)?DOCK.filter(([k])=>reqKinds(r).includes(k)).map(x=>x[1]):[(r.docReq||{}).text||""].filter(Boolean);
+// מה השטח רואה: כמו hz_client_visible בשרת
+const fieldSees=r=>!!(r.pvApproved||r.orderType==="upgrade"||r.manualOk||(r.adminNote||{}).flag||r.execDate||r.sentToContractorAt||r.measurer||r.workDoneAt||(curLay(r)||{}).status==="approved");
+function reqBar(){let b=$("reqBar");if(!b)return;const L=isHagai()?rows.filter(reqOpen).sort((a,c)=>c.docReq.at-a.docReq.at):[];b.hidden=!L.length;b.innerHTML=L.length?`<b>📄 המשרד מבקש מסמכים ${L.length===1?"להזמנה אחת":"ל-"+L.length+" הזמנות"}</b>${L.map(r=>`<button type="button" data-open="${esc(r.id)}" data-jumpdoc><span><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""}</span><small>${esc(reqLeft(r).join(", "))}</small></button>`).join("")}`:"";}
 function docBlock(r){const L=issued(r),hg=isHagai();if(!hg&&!L.length&&!officeRole())return"";
-  return`<section class="blk fstep" id="st5"><h3><span class="num">📄</span>מסמכים חתומים${L.length?`<span class="chip" style="--c:var(--ok)">${L.length===1?"מסמך אחד הונפק":L.length+" הונפקו"}</span>`:""}</h3>${reqOpen(r)?`<p class="note"><b>המשרד מבקש:</b> ${esc(r.docReq.text||"")}${r.docReq.byName?" · "+esc(r.docReq.byName):""} ${fmtD(r.docReq.at)}</p>`:""}
+  return`<section class="blk fstep" id="st5"><h3><span class="num">📄</span>מסמכים חתומים${L.length?`<span class="chip" style="--c:var(--ok)">${L.length===1?"מסמך אחד הונפק":L.length+" הונפקו"}</span>`:""}</h3>${reqOpen(r)?`<p class="note"><b>המשרד מבקש:</b> ${esc(reqLeft(r).join(", "))}${r.docReq.byName?" · "+esc(r.docReq.byName):""} ${fmtD(r.docReq.at)}</p>`:""}
     ${L.map(d=>`<div class="linkrow"><b>${esc(d.label)}</b><span class="hint">${fmtD(d.at)} · ${esc(d.byName||"")}</span>${hg?`<button class="btn sm" type="button" data-docget="${d.at}:${esc(d.kind)}">פתיחה</button>`:""}</div>`).join("")||'<p class="hint" style="margin:0 0 6px">עוד לא הונפקו מסמכים להזמנה הזאת.</p>'}
     ${hg&&W()?`<button class="btn blue fwide" type="button" data-docnew="${esc(r.id)}">הנפקת מסמכים חתומים</button>`:hg?"":'<p class="hint">רק חגי מנפיק את המסמכים.</p>'}</section>`;}
 let DC=null; // the open window: what the server said, and what was typed
-const DERR={not_linked:"ההזמנה עוד לא משויכת לחגי. המשרד צריך לבחור את חגי כקבלן, או כמתקין בלוח ההתקנות.",not_allowed:"רק חגי יכול להנפיק את המסמכים.",eyal:"צריך לסמן שאייל ביצע ובדק את המתקן.",seen:"צריך תאריך של הבדיקה בשטח, שכבר עבר.",none:"לבחור לפחות מסמך אחד.",failed:"ההנפקה נכשלה ושום מסמך לא נשמר. נסו שוב."};
+const DERR={not_linked:"ההזמנה עוד לא משויכת לחגי. המשרד יכול לשלוח בקשת מסמכים מהתיק, או לבחור את חגי כקבלן או כמתקין.",not_allowed:"רק חגי יכול להנפיק את המסמכים.",eyal:"צריך לסמן שאייל ביצע ובדק את המתקן.",seen:"צריך תאריך של הבדיקה בשטח, שכבר עבר.",none:"לבחור לפחות מסמך אחד.",failed:"ההנפקה נכשלה ושום מסמך לא נשמר. נסו שוב."};
 async function docOpen(id){const r=rows.find(x=>x.id===id);if(!r)return;const head=`<div class="shead"><h2>הנפקת מסמכים</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p style="margin:0 0 8px"><b>${esc(r.name)}</b></p>`;
   DC=null;mini(head+'<p class="hint" role="status">טוען את פרטי ההזמנה…</p>',"var(--g2)");let x;try{x=await HZ.docs({action:"check",client:id});}catch(e){logErr(why(e),"docs check");x={error:"net"};}
   if($("miniDlg").hidden)return;if(!x.ok){mini(head+`<p class="note">${DERR[x.error]||"אין חיבור לשרת כרגע. נסו שוב."}</p>`,"var(--g2)");return;}
-  DC={id,x,kinds:new Set(),v:{},eyal:false,seen:iso(new Date()),head};docDraw();}
+  DC={id,x,kinds:new Set(reqKinds(rows.find(z=>z.id===id)||{})),v:{},eyal:false,seen:iso(new Date()),head};docDraw();}
 function docDraw(msg){const sc=msg?1e6:$("miniSheet").scrollTop;const{x,kinds,v,head}=DC,need=[...new Set(x.docs.filter(d=>kinds.has(d.kind)).flatMap(d=>d.missing))],F={con:["address"],elec:["address","kw"],eng:["address","kw"],insp:["city","street","num","pvRef","contractNo","ownerId","meterNumber","connection"]},
   show=[...new Set([...kinds].flatMap(k=>F[k]))],ey=x.docs.some(d=>d.eyal&&kinds.has(d.kind));
   mini(head+`<div class="dkb"><button type="button" class="btn sm tgl" data-dockall aria-pressed="${kinds.size===4}">כל המסמכים</button>${x.docs.map(d=>`<button type="button" class="btn tgl dk" data-dock="${d.kind}" aria-pressed="${kinds.has(d.kind)}"><span>${esc(d.label)}</span>${x.issued.some(i=>i.kind===d.kind)?"<small>כבר הונפק</small>":""}</button>`).join("")}</div>
@@ -1180,6 +1186,7 @@ function docDraw(msg){const sc=msg?1e6:$("miniSheet").scrollTop;const{x,kinds,v,
     <p class="hint" id="docM" role="alert" style="color:var(--bad)">${esc(msg||"")}</p><button class="btn primary fwide" type="button" data-docgo ${kinds.size?"":"disabled"}>${kinds.size>1?`הנפקת ${kinds.size} מסמכים`:"הנפקת המסמך"}</button><p class="hint">המסמכים נשמרים בתיק, ונטלי ואנה מקבלות התראה ומייל.</p>`,"var(--g2)");if(document.activeElement)document.activeElement.blur();$("miniSheet").scrollTop=sc;}
 document.addEventListener("input",e=>{const i=e.target;if(DC&&i.dataset&&i.dataset.docf)DC.v[i.dataset.docf]=i.value.trim();});
 document.addEventListener("change",e=>{const i=e.target;if(!DC||!i.dataset)return;if("doceyal"in i.dataset)DC.eyal=i.checked;if("docseen"in i.dataset)DC.seen=i.value;});
+document.addEventListener("click",e=>{const j=e.target.closest&&e.target.closest("[data-jumpdoc]");if(j)setTimeout(()=>{const x=$("st5");if(x)x.scrollIntoView({block:"start"});},350);});
 document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
   if((b=g("[data-docnew]"))){docOpen(b.dataset.docnew);return;}
   if((b=g("[data-dockall]"))&&DC){DC.kinds=DC.kinds.size===4?new Set():new Set(DOCK.map(x=>x[0]));docDraw();return;}
@@ -1192,8 +1199,11 @@ document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.targe
   if((b=g("[data-docfile],[data-docget]"))){const w=window.open("","_blank");b.disabled=true;let u="";try{let id=b.dataset.docfile,c=b.dataset.cid||openId;if(!id){const[at,k]=b.dataset.docget.split(":"),x=await HZ.docs({action:"check",client:c});id=((x.issued||[]).find(i=>String(i.at)===at&&i.kind===k)||{}).file;}if(id)u=(await HZ.docs({action:"get",client:c,file:id})).url||"";}catch(er){logErr(why(er),"docs get");}
     b.disabled=false;if(u&&w)w.location=u;else{if(w)w.close();if(u)location.href=u;else toast("המסמך לא נפתח, נסו שוב");}return;}
   // המשרד מבקש מחגי
-  if((b=g("[data-docreq]"))&&isOffice()&&W()){const r=rows.find(x=>x.id===b.dataset.docreq);if(!r)return;mini(`<div class="shead"><h2>בקשת מסמכים מחגי</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b></p><div class="dkb">${DOCK.map(([k,l])=>`<label class="ck"><input type="checkbox" data-dreq="${esc(l)}"> ${l}</label>`).join("")}</div><p class="hint" id="drM" role="alert"></p><button class="btn primary fwide" type="button" data-docreqgo="${esc(r.id)}">שליחת הבקשה</button>`,"var(--g2)");return;}
-  if((b=g("[data-docreqgo]"))&&isOffice()&&W()){const L=[...document.querySelectorAll("[data-dreq]:checked")].map(x=>x.dataset.dreq);if(!L.length){$("drM").textContent="לבחור לפחות מסמך אחד";return;}b.disabled=true;if(await patch(b.dataset.docreqgo,{docReq:{at:now(),byName:myNm,text:L.join(", ")}})){await HZ.pull().catch(()=>{});closeMini();say2("הבקשה נשלחה לחגי");}else b.disabled=false;}});
+  if((b=g("[data-docreq]"))&&isOffice()&&W()){const r=rows.find(x=>x.id===b.dataset.docreq);if(!r)return;mini(`<div class="shead"><h2>בקשת מסמכים מחגי</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b></p><div class="dkb"><button type="button" class="btn sm" data-dreqall>סימון הכול</button>${DOCK.map(([k,l])=>`<label class="ck"><input type="checkbox" data-dreq="${k}"> ${l}${issued(r).some(d=>d.kind===k)?' <span class="hint">כבר הונפק</span>':""}</label>`).join("")}</div>${fieldSees(r)?"":'<p class="note">ההזמנה עוד לא מוצגת בפאנל השטח (אין אישור PV, תאריך ביצוע או העברה לקבלן), ולכן חגי לא יראה את הבקשה.</p>'}<p class="hint">חגי יקבל התראה, ויוכל להנפיק להזמנה הזאת גם אם היא לא משויכת אליו.</p><p class="hint" id="drM" role="alert"></p><button class="btn primary fwide" type="button" data-docreqgo="${esc(r.id)}" ${fieldSees(r)?"":"disabled"}>שליחת הבקשה</button>`,"var(--g2)");return;}
+  if(g("[data-dreqall]")){document.querySelectorAll("[data-dreq]").forEach(x=>{x.checked=true;});$("drM").textContent="";return;}
+  if(g("[data-dreq]"))$("drM").textContent="";
+  if((b=g("[data-docreqoff]"))&&isOffice()&&W()){const r=rows.find(x=>x.id===b.dataset.docreqoff);if(!r||!r.docReq)return;b.disabled=true;if(await patch(r.id,{docReq:{...r.docReq,off:now(),offBy:myNm}}))await HZ.pull().catch(()=>{});else b.disabled=false;return;}
+  if((b=g("[data-docreqgo]"))&&isOffice()&&W()){const L=[...document.querySelectorAll("[data-dreq]:checked")].map(x=>x.dataset.dreq);if(!L.length){$("drM").textContent="לבחור לפחות מסמך אחד";return;}b.disabled=true;if(await patch(b.dataset.docreqgo,{docReq:{at:now(),byName:myNm,kinds:L,text:DOCK.filter(x=>L.includes(x[0])).map(x=>x[1]).join(", ")}})){await HZ.pull().catch(()=>{});closeMini();say2("הבקשה נשלחה לחגי");}else b.disabled=false;}});
 
 /* ---------- ציוד למשיכה: מהתעודות שבקבוצת הוואטסאפ ---------- */
 const PKT={panel:"פאנלים",inverter:"ממיר",optimizer:"אופטימייזרים",storage:"אגירה",other:"ציוד"};
