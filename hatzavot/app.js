@@ -203,6 +203,7 @@ function renderAlerts(){
   {const a=document.activeElement;if(a&&a.classList.contains("telin"))return;} // do not redraw under someone who is typing a number
   const A=[];
   rows.filter(r=>r.contactReqAt&&!telHref(r.phone)).sort((a,b)=>b.contactReqAt-a.contactReqAt).forEach(r=>A.push({r,c:"var(--bad)",t:`${r.contactReqByName||"השטח"} מבקש פרטי קשר – ${r.name}`,s:`${r.address||""} · חסר מספר נייד של הלקוח · התבקש ${fmtD(r.contactReqAt)}${telFindNote(r)}`,b:`${W()?`${telFindBtn(r)}<input class="telin" id="tel_${esc(r.id)}" type="tel" dir="ltr" inputmode="tel" placeholder="05X-XXXXXXX" aria-label="מספר נייד של ${esc(r.name)}" value="${esc(telDraft[r.id]||"")}"><button class="btn sm primary" type="button" data-telsave="${esc(r.id)}">שמירת המספר</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
+  rows.filter(r=>r.meterAsk&&r.meterAsk.at&&!r.meterAsk.doneAt).sort((a,b)=>b.meterAsk.at-a.meterAsk.at).forEach(r=>{const m=r.meterAsk;A.push({r,c:"var(--bad)",t:`מונה שונה באתר – ${r.name}`,s:`באתר ${m.site} · בהזמנה ${m.order||r.meterNumber||"אין"} · ${m.byName||"השטח"} ${fmtD(m.at)}`,b:`${W()?`<button class="btn sm primary" type="button" data-meterfix="site" data-cid="${esc(r.id)}">המונה באתר נכון – לעדכן בתיק</button><button class="btn sm" type="button" data-meterfix="order" data-cid="${esc(r.id)}">המונה שבהזמנה נכון</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(doneAt).sort((a,b)=>doneAt(b)-doneAt(a)).forEach(r=>{const p=priState(r);if(p.k==="ok")return;A.push({r,c:p.k==="none"||p.k==="err"?"var(--bad)":p.k==="wait"?"var(--g2)":"var(--ok)",t:`${p.t} – ${r.name}`,s:p.s,b:`${priBtn(r,p)}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>stage(r)==="ready"&&!isReady(r)).forEach(r=>{const m=readyMissing(r),ok=!m.length;
     A.push({r,c:ok?"var(--ok)":"var(--g3)",lamp:ok,t:ok?`מוכן להעברה לקבלן – ${r.name}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}`:pvPending(r)?`נדרשת בחירת אישור PV – ${r.name}`:(isUpg(r)?`הזמנת שדרוג – ${r.name}`:`PV מאושר – ${r.name}`),s:ok?`${r.address||""} · כל השדות והחומרים בתיק. ההעברה לקבלן ידנית – רק אנה או נדב`:`${r.address||""} · חסר להעברה לקבלן: ${m.join(", ")}`,mid:(ok?whenBtns(r):"")+oldStepsHtml(r,W(),true),b:`${ok?`<button class="btn sm primary" type="button" data-send="${esc(r.id)}" ${W()?"":"disabled"}>העברה לקבלן</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
@@ -602,9 +603,10 @@ function renderList(){
   if(!isOffice())vis.sort((a,b)=>wr(a)-wr(b)||String(a.execDate||"9999").localeCompare(String(b.execDate||"9999"))||(+b.order||0)-(+a.order||0));else
   vis.sort((a,b)=>(ord[stage(a)]-ord[stage(b)])||((+b.order||0)-(+a.order||0)));
   $("listTitle").firstChild.textContent=(!isOffice()?(words.length?"תוצאות חיפוש ":stageF==="done"?"עבודות שהסתיימו ":"תיקים לביצוע "):stageF==="all"?"כל התיקים ":SC[stageF].l+" ");
-  $("listSum").textContent=vis.length+" תיקים"+(isOffice()&&stageF!=="all"?" · לחיצה נוספת על השלב מבטלת את הסינון":"");
+  $("listSum").textContent=(!isOffice()&&!words.length&&stageF!=="done"?fPick(vis):vis).length+" תיקים"+(isOffice()&&stageF!=="all"?" · לחיצה נוספת על השלב מבטלת את הסינון":"");
   {const cb=$("clsBar");if(cb){cb.hidden=!isOffice();$("xCliBtn").hidden=!isOffice();if(isOffice()){const base=rows.filter(r=>!words.length||hasAll(hayClient(r),words)),n=k=>base.filter(r=>(clsOf(r).v||"none")===k).length;
     cb.innerHTML=[["all","הכל",base.length],["ביתי","ביתי",n("ביתי")],["מסחרי","מסחרי",n("מסחרי")],["חקלאי","חקלאי",n("חקלאי")],["none","לא ידוע",n("none")]].map(([k,l,c])=>`<button type="button" data-cls="${k}" aria-pressed="${clsF===k}">${l} (${c})</button>`).join("")+upSeg(upF,"data-upsf",base,isUpg);}}}
+  {const all=isOffice()||words.length||stageF==="done"?null:vis;if(all)vis=fPick(vis);if(all)fBar(all,vis);else{$("fBar").hidden=true;$("fMapBox").hidden=true;}}
   lastVis=vis;
   if(!vis.length){$("list").innerHTML=`<div class="empty">${rows.length?"אין תיקים שמתאימים לסינון.":"עדיין אין תיקים."}</div>`;return;}
   if(!isOffice()){$("list").innerHTML=vis.map(fieldCard).join("");return;}
@@ -827,6 +829,119 @@ function openFile(id,jump){openId=id;fEditLay=false;fLayFile=null;fLay={};watchE
 function closeFile(){$("fileDlg").hidden=true;openId=null;}
 
 
+/* ---------- פאנל שטח: מפת ניווט, נפות ורדיוס ---------- */
+// טבלת היישובים והנפות זהה לזו של "תאום טכני"
+const NAFA_TOWNS = {
+    "שפלה": ["חצב", "באר טוביה", "תלמים", "תלמי מנשה", "ניר ישראל", "קדרון", "בן זכאי", "זיקים", "אשקלון", "קריית גת", "יכיני", "מנוחה", "בני ראם", "עזריקם", "גאליה", "הודיה", "ברכיה", "גני טל", "יד בנימין", "ניר בנים", "אביגדור", "בית עזרא", "עוזה", "שתולים", "שדה עוזיהו", "זבדיאל", "נועם", "נוגה", "אחוזם", "שדה דוד", "עגור", "חמד", "פדיה", "אורות", "גן הדרום", "גני יוחנן", "בית חנן", "תלמי יחיאל", "כנות", "גבעתי", "מבקיעים", "אשדוד", "קריית מלאכי", "גדרה", "יבנה"],
+    "נגב": ["מושב נווה", "ישע", "כפר מימון", "שדה ניצן", "פריגן", "פרי גן", "דקל", "שרשרת", "מסלול", "שדי אברהם", "מבטחים", "יושיביה", "עין יהב", "תקומה", "פדויים", "פטיש", "זרועה", "אורים", "פעמי תשז", "רנן", "גילת", "עין הבשור", "כמהין", "בני נצרים", "תלמי יוסף", "בית הגדי", "יבול", "בטחה", "יתד", "רהט", "אשכול", "אילת", "באר שבע", "אופקים", "נתיבות", "שדרות", "דימונה", "ירוחם", "ערד", "מצפה רמון"],
+    "איילון": ["עזריה", "משמר איילון", "בני עטרות", "ישרש", "מודיעין עילית", "מצליח", "רמלה", "לוד", "מודיעין", "שוהם"],
+    "ירושלים": ["ירושלים", "מעלה אדומים", "שורש", "דולב", "חמרה", "אבן ספיר", "בית שמש", "מבשרת ציון"],
+    "שרון": ["איתמר", "אריאל", "טירה", "רעננה", "הרצליה", "נתניה", "כפר סבא", "הוד השרון", "טייבה", "קלנסווה"],
+    "דן": ["תל אביב", "רמת גן", "בני ברק", "חולון", "בת ים", "ראשון לציון", "פתח תקווה"],
+    "חיפה": ["מגדים", "צרופה", "חיפה", "טירת כרמל"],
+    "עמקים": ["מיטב", "ערערה", "עפולה", "יקנעם", "בית שאן", "אום אל-פחם"],
+    "גליל וגולן": ["מעונה", "שומרה", "נטועה", "גורן", "עבדון", "טמרה", "שזור", "דובב", "אבן מנחם", "כרמיאל", "צפת", "טבריה", "נהריה", "שלומי", "מעלות", "קצרין", "קריית שמונה", "סחנין"]
+};
+const NAFA_ORDER=Object.keys(NAFA_TOWNS);
+const normTown=x=>String(x||"").replace(/קרית/g,"קריית").replace(/["'״׳]/g,"").replace(/[\-–,]/g," ").replace(/([א-ת])(\d)/g,"$1 $2").replace(/(\d)([א-ת])/g,"$1 $2").replace(/\s+/g," ").trim();
+const NAFA_INDEX=(()=>{const m=[];Object.entries(NAFA_TOWNS).forEach(([n,ts])=>ts.forEach(t=>m.push([normTown(t),n])));return m.sort((a,b)=>b[0].length-a[0].length);})();
+const townHit=a=>{const h=" "+normTown(String(a||"").replace(/\([^)]*\)/g," "))+" ";return NAFA_INDEX.find(([t])=>h.includes(" "+t+" "));};
+function townOf(a){const k=townHit(a);if(k)return k[0];
+  let s=String(a||"").replace(/\([^)]*\)/g," ").replace(/[-–]?\s*(גוש|חלקה|מגרש)[\s\S]*$/," ").replace(/משק\s*\d+[א-ת]?/g," ").replace(/(^|\s)(מושב|קיבוץ)\s+/g," ").trim().replace(/[,،]\s*$/,"");
+  if(s.includes(","))s=s.split(",").map(x=>x.trim()).filter(Boolean).pop()||"";
+  s=s.replace(/["'״׳]/g,"").replace(/\s*\d[\d\/\-]*\s*[א-ת]?\s*$/,"").replace(/^\d+\s*/,"").trim();const m=s.match(/\d+\s+([^\d]+)$/);return (m?m[1]:s).trim();}
+const geoXY=t=>{const g=String(t||"").match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);return g?{lat:+g[1],lng:+g[2]}:null;};
+const GEOK="hz_geo";let geoMem={};try{geoMem=JSON.parse(localStorage.getItem(GEOK)||"{}")||{};}catch(_){}
+const geoKeep=()=>{try{localStorage.setItem(GEOK,JSON.stringify(geoMem));}catch(_){}};
+// מיקום של תיק: נעיצה מדויקת, ואם אין – לפי הכתובת (רחוב או יישוב)
+function posOf(r){const x=geoXY(r.roofGeo);if(x)return{...x,lvl:"pin"};const a=String(r.address||"").trim();if(!a)return null;if(r.geo&&r.geo.q===a&&isFinite(r.geo.lat)&&isFinite(r.geo.lng))return r.geo;const m=geoMem[a];return m&&m.lat?m:null;}
+function nafaOf(r){const k=townHit(r.address);if(k)return k[1];const p=posOf(r);if(!p)return"לא ידוע";const{lat,lng}=p;
+  return lat<31.45?"נגב":lat<31.85?(lng>34.9?"ירושלים":"שפלה"):lat<32?(lng>34.85?"איילון":"דן"):lat<32.15?"דן":lat<32.45?"שרון":lat<32.72?(lng>35.05?"עמקים":"חיפה"):lng<35.1&&lat<32.9?"חיפה":"גליל וגולן";}
+const kmOf=(a,b)=>{const R=d=>d*Math.PI/180,x=Math.sin(R(b.lat-a.lat)/2)**2+Math.cos(R(a.lat))*Math.cos(R(b.lat))*Math.sin(R(b.lng-a.lng)/2)**2;return 12742*Math.asin(Math.sqrt(x));},kmT=v=>v<10?v.toFixed(1):String(Math.round(v));
+const gmapUrl=r=>{const x=geoXY(r.roofGeo),q=x?x.lat+","+x.lng:r.address;return q?"https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(q):"";};
+// העדפות התצוגה נשמרות במכשיר. ברירת המחדל לרדיוס: 30 ק"מ
+const FM=(()=>{try{return{map:false,naf:[],rad:false,km:30,...JSON.parse(localStorage.getItem("hz_fmap")||"{}")};}catch(_){return{map:false,naf:[],rad:false,km:30};}})();
+const fmKeep=()=>{try{localStorage.setItem("hz_fmap",JSON.stringify(FM));}catch(_){}};
+let myPos=null,posErr="",posBusy=false;
+function findMe(){if(posBusy)return;if(!navigator.geolocation){posErr="המכשיר לא מאפשר איתור מיקום";renderList();return;}posBusy=true;posErr="";
+  navigator.geolocation.getCurrentPosition(p=>{posBusy=false;myPos={lat:p.coords.latitude,lng:p.coords.longitude,at:now()};renderList();},e=>{posBusy=false;posErr=e.code===1?"אין הרשאה למיקום. לאשר מיקום לאתר בהגדרות הדפדפן ולנסות שוב":"המיקום לא אותר, נסו שוב";renderList();},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});}
+// כתובת → נקודה, דרך OpenStreetMap (נשלחת הכתובת בלבד, בלי שם). בקשה אחת לשנייה, ונשמר בתיק כדי שלא יחפשו שוב
+let geoRun=false;const geoTried=new Set();
+async function geoAsk(q,town){const r=await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=il,ps&accept-language=he"+(town?"&featureType=settlement":"")+"&q="+encodeURIComponent(q),{referrerPolicy:"origin"});if(!r.ok)throw new Error("geo "+r.status);const j=await r.json();await new Promise(x=>setTimeout(x,1100));return j&&j[0]?{lat:+(+j[0].lat).toFixed(6),lng:+(+j[0].lon).toFixed(6)}:null;}
+async function geoQueue(){if(geoRun||!db)return;geoRun=true;let n=0;
+  try{for(;;){const r=rows.find(r=>inField(r)&&!doneAt(r)&&r.address&&!posOf(r)&&!geoTried.has(r.id));if(!r)break;geoTried.add(r.id);const a=String(r.address).trim(),t=townOf(a);if(!t)continue;
+      let g=geoMem["town:"+t];if(!g){g=await geoAsk(t,true)||await geoAsk(t);if(g){geoMem["town:"+t]=g;}}
+      if(!g)continue;let best={...g,lvl:"town"};
+      const st=a.replace(/\([^)]*\)/g," ").replace(/[-–]?\s*(גוש|חלקה|מגרש)[\s\S]*$/," ").trim();
+      if(/\d/.test(st)&&!/משק/.test(st)){const x=await geoAsk(st);if(x&&kmOf(x,g)<8)best={...x,lvl:"street"};}
+      geoMem[a]=best;geoKeep();if(W())await patch(r.id,{geo:{...best,q:a}},true);
+      if(++n%3===0)renderSoon("clients");}}
+  catch(e){logErr(why(e),"geo");}finally{geoRun=false;if(n)renderSoon("clients");}}
+const fOpen=()=>rows.filter(r=>inField(r)&&!doneAt(r));
+function fPick(vis){ // סינון נפה ורדיוס. תיק שמיקומו לא ידוע נשאר ברשימה, בסוף, כדי שלא ייעלם
+  if(FM.naf.length)vis=vis.filter(r=>FM.naf.includes(nafaOf(r)));
+  if(FM.rad&&myPos)vis=vis.map(r=>{const p=posOf(r);return[r,p?kmOf(myPos,p):null];}).filter(x=>x[1]===null||x[1]<=FM.km).sort((a,b)=>(a[1]??1e9)-(b[1]??1e9)).map(x=>x[0]);
+  return vis;}
+function fBar(all,vis){const b=$("fBar"),on=!isOffice();b.hidden=!on;if(!on){$("fMapBox").hidden=true;return;}
+  const f=document.activeElement;if(!(f&&f.id==="fKm")){const cnt={};all.forEach(r=>{const n=nafaOf(r);cnt[n]=(cnt[n]||0)+1;});const N=[...NAFA_ORDER,"לא ידוע"].filter(n=>cnt[n]||FM.naf.includes(n));
+    b.innerHTML=`<div class="fbr"><span class="upseg" role="group" aria-label="תצוגה"><button type="button" data-fmap="0" aria-pressed="${!FM.map}">רשימה</button><button type="button" data-fmap="1" aria-pressed="${FM.map}">🗺 מפה</button></span>
+      <span class="frad"><button type="button" class="btn sm ${FM.rad?"blue":""}" data-frad aria-pressed="${FM.rad}">📍 סביבי</button><label>רדיוס <input id="fKm" type="number" inputmode="numeric" min="1" max="500" value="${FM.km}"> ק״מ</label></span></div>
+      ${N.length>1||FM.naf.length?`<div class="fbr upseg" role="group" aria-label="סינון לפי נפה"><button type="button" data-fnaf="" aria-pressed="${!FM.naf.length}">כל הנפות (${all.length})</button>${N.map(n=>`<button type="button" data-fnaf="${esc(n)}" aria-pressed="${FM.naf.includes(n)}">${esc(n)} (${cnt[n]||0})</button>`).join("")}</div>`:""}
+      <p class="hint" role="status">${FM.rad?posBusy?"מאתר את המיקום שלך…":posErr?esc(posErr):myPos?`${vis.filter(posOf).length} תיקים עד ${FM.km} ק״מ ממך, מהקרוב לרחוק`:"":""}${geoRun?" · מאתר כתובות…":""}</p>`;}
+  $("fMapBox").hidden=!FM.map;if(FM.map)drawMap(vis);
+  if((FM.map||FM.rad)&&all.some(r=>r.address&&!posOf(r)&&!geoTried.has(r.id)))geoQueue();
+  if(FM.rad&&!myPos&&!posBusy&&!posErr)findMe();}
+let lfP=null;const leaf=()=>lfP||(lfP=new Promise((ok,no)=>{const c=document.createElement("link");c.rel="stylesheet";c.href="lib/leaflet.css";document.head.appendChild(c);const s=document.createElement("script");s.src="lib/leaflet.js";s.onload=()=>ok(window.L);s.onerror=()=>{lfP=null;no(new Error("leaflet"));};document.head.appendChild(s);}));
+const tiles=(L,m)=>(m.attributionControl.setPrefix(false),L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap",referrerPolicy:"origin"}).addTo(m));
+let fM=null,fLy=null,fSig="",fStops=[];
+async function drawMap(vis){let L;try{L=await leaf();}catch(_){$("fMapNote").textContent="המפה לא נטענה, בדקו את החיבור";return;}
+  if(!fM){fM=L.map($("fMap")).setView([31.6688,34.5742],9);tiles(L,fM);fLy=L.layerGroup().addTo(fM);}setTimeout(()=>fM.invalidateSize(),60);
+  const P=vis.map(r=>({r,p:posOf(r)})).filter(x=>x.p),none=vis.length-P.length,out=[];let cur=myPos,left=P.slice();
+  while(left.length){let bi=0,bd=1e9;if(cur)left.forEach((x,i)=>{const d=kmOf(cur,x.p);if(d<bd){bd=d;bi=i;}});const n=left.splice(bi,1)[0];out.push({...n,leg:cur?bd:0});cur=n.p;}
+  fStops=out;$("fMapNote").innerHTML=`${out.length} עצירות לפי סדר הקרבה${myPos?" מהמיקום שלך":""}${none?` · ${none} בלי מיקום ידוע`:""}`;$("fRoute").hidden=!out.length;
+  const sig=JSON.stringify([out.map(x=>[x.r.id,x.p.lat,x.p.lng,x.p.lvl]),myPos&&[myPos.lat,myPos.lng],FM.rad&&FM.km]);if(sig===fSig)return;fSig=sig;fLy.clearLayers();const seen={},pts=[];
+  out.forEach((x,i)=>{const k=x.p.lat.toFixed(4)+","+x.p.lng.toFixed(4),q=seen[k]=(seen[k]||0)+1,an=(q-1)*Math.PI/3,of=q===1?0:.0009*Math.ceil((q-1)/6),ll=[x.p.lat+of*Math.cos(an),x.p.lng+of*Math.sin(an)],r=x.r,nav=wazeUrl(r),gm=gmapUrl(r),tel=telHref(r.phone);
+    L.marker(ll,{title:r.name||"",icon:L.divIcon({className:"",iconSize:[30,30],iconAnchor:[15,15],html:`<div class="mpin ${x.p.lvl==="pin"?"":"apx"} ${siteDone(r)||curLay(r)?"wk":""}">${i+1}</div>`})}).bindPopup(`<div class="mpop"><b>${i+1}. ${esc(r.name)}</b><span>${esc(r.address||"")}</span><span>נפת ${esc(nafaOf(r))}${myPos?" · "+kmT(kmOf(myPos,x.p))+" ק״מ ממך":""}${x.p.lvl==="pin"?" · מיקום מדויק":x.p.lvl==="street"?" · לפי הרחוב":" · משוער, לפי היישוב"}</span><div class="mbt"><button class="btn sm primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button><a class="btn sm" href="${esc(nav)}" target="_blank" rel="noopener">וויז</a><a class="btn sm" href="${esc(gm)}" target="_blank" rel="noopener">גוגל מפות</a>${tel?`<a class="btn sm" href="${tel}">חיוג</a>`:""}</div></div>`,{minWidth:210}).addTo(fLy);pts.push(ll);});
+  if(myPos){L.marker([myPos.lat,myPos.lng],{icon:L.divIcon({className:"",iconSize:[22,22],iconAnchor:[11,11],html:'<div class="mme"></div>'})}).bindPopup("המיקום שלי").addTo(fLy);if(FM.rad){const c=L.circle([myPos.lat,myPos.lng],{radius:FM.km*1000,color:"#1b3a8a",weight:1.5,fillOpacity:.05,interactive:false}).addTo(fLy);if(!pts.length){fM.fitBounds(c.getBounds());return;}}}
+  const line=myPos?[[myPos.lat,myPos.lng],...pts]:pts;if(line.length>1)L.polyline(line,{color:"#f7941d",weight:4,opacity:.85,dashArray:"8 6",interactive:false}).addTo(fLy);
+  if(line.length)fM.fitBounds(L.latLngBounds(line),{padding:[34,34],maxZoom:14});}
+// גוגל מקבלת עד 9 עצירות ביניים ויעד
+function routeUrl(){const S=fStops.slice(0,10).map(x=>{const g=geoXY(x.r.roofGeo);return g?g.lat+","+g.lng:x.p.lvl==="pin"?x.p.lat+","+x.p.lng:x.r.address;});if(!S.length)return"";const d=S.pop();return"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="+encodeURIComponent(d)+(S.length?"&waypoints="+encodeURIComponent(S.join("|")):"");}
+document.addEventListener("click",e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
+  if((b=g("[data-fmap]"))){FM.map=b.dataset.fmap==="1";fmKeep();if(FM.map&&!myPos)findMe();renderList();return;}
+  if(g("[data-frad]")){FM.rad=!FM.rad;posErr="";fmKeep();if(FM.rad)findMe();renderList();return;}
+  if((b=g("[data-fnaf]"))){const n=b.dataset.fnaf;FM.naf=!n?[]:FM.naf.includes(n)?FM.naf.filter(x=>x!==n):[...FM.naf,n];fmKeep();renderList();return;}
+  if(g("[data-froute]")){const u=routeUrl();if(u)window.open(u,"_blank","noopener");if(fStops.length>10)toast("גוגל מקבלת עד 10 עצירות – נפתחו 10 הקרובות");return;}
+  if((b=g("[data-pinat]"))){pinBox(b.dataset.pinat);return;}});
+document.addEventListener("change",e=>{if(e.target.id!=="fKm")return;const v=Math.min(500,Math.max(1,Math.round(+e.target.value||30)));FM.km=v;e.target.value=v;e.target.blur();FM.rad=true;fmKeep();if(!myPos)findMe();renderList();});
+// נעיצת המיקום המדויק של האתר
+let pM=null;
+async function pinBox(id){const r=rows.find(x=>x.id===id);if(!r||!W())return;const x=geoXY(r.roofGeo),p=x||posOf(r);
+  mini(`<div class="shead"><h2>נעיצת המיקום המדויק</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p class="hint"><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""}<br>לגעת במפה או לגרור את הסיכה לגג. הניווט בוויז ובגוגל יוביל לנקודה הזאת.</p>
+  <div id="pMap" class="fmap"></div><div class="linkrow"><button class="btn sm" type="button" id="pMe">📍 אני עומד באתר</button><span class="hint" id="pMsg" role="status">${x?"יש כבר נעיצה":p?"הסיכה במיקום משוער":"המיקום לא ידוע"}</span></div><div class="actions"><button class="btn sm" type="button" data-closemini>ביטול</button><button class="btn primary" type="button" id="pOk" disabled>שמירת המיקום</button></div>`,"#1b3a8a");
+  let L;try{L=await leaf();}catch(_){$("pMsg").textContent="המפה לא נטענה, בדקו את החיבור";return;}if(!$("pMap"))return;if(pM){try{pM.remove();}catch(_){}}
+  const c=p||myPos||{lat:31.6688,lng:34.5742};pM=L.map($("pMap")).setView([c.lat,c.lng],x?18:p?(p.lvl==="town"?14:17):10);tiles(L,pM);
+  const mk=L.marker([c.lat,c.lng],{draggable:true,icon:L.divIcon({className:"",iconSize:[34,34],iconAnchor:[17,32],html:'<div class="mdrop">📍</div>'})}).addTo(pM);let pt=null;
+  const set=(ll,t)=>{pt=ll;mk.setLatLng(ll);$("pOk").disabled=false;$("pMsg").textContent=t||"הנקודה סומנה, נשאר לשמור";};
+  pM.on("click",e=>set(e.latlng));mk.on("dragend",()=>set(mk.getLatLng()));setTimeout(()=>pM.invalidateSize(),80);
+  $("pMe").onclick=()=>{$("pMsg").textContent="מאתר…";navigator.geolocation?navigator.geolocation.getCurrentPosition(g=>{if(!$("pMap"))return;const ll=L.latLng(g.coords.latitude,g.coords.longitude);myPos={lat:ll.lat,lng:ll.lng,at:now()};pM.setView(ll,18);set(ll,`סומן המיקום שלך, בדיוק של כ-${Math.round(g.coords.accuracy)} מטר`);},()=>{if($("pMsg"))$("pMsg").textContent="המיקום לא אותר. לאשר מיקום בדפדפן, או לסמן על המפה";},{enableHighAccuracy:true,timeout:15000}):0;};
+  $("pOk").onclick=async()=>{if(!pt)return;$("pOk").disabled=true;if(await patch(id,{roofGeo:pt.lat.toFixed(6)+", "+pt.lng.toFixed(6)})){await HZ.pull().catch(()=>{});closeMini();say2("המיקום המדויק נשמר");if(openId===id)renderFile();renderList();}else $("pOk").disabled=false;};}
+
+/* ---------- מונה באתר מול המונה שבהזמנה ---------- */
+const mNorm=v=>String(v||"").replace(/\D/g,"").replace(/^0+/,"");
+const mState=(r,v)=>!mNorm(v)?"":!mNorm(r.meterNumber)?"unk":mNorm(v)===mNorm(r.meterNumber)?"ok":"bad";
+function mInfo(r,v){const s=mState(r,v),a=r.meterAsk||{},same=a.at&&mNorm(a.site)===mNorm(v);
+  if(s==="ok")return'<span class="mt ok">✓ זהה למונה שבהזמנה</span>';if(s==="unk")return'<span class="mt">אין בהזמנה מספר מונה להשוואה</span>';
+  if(s!=="bad")return chkPhotos(r,"meter").length?'<span class="mt">צולם, ולא הוקלד מספר – ההשוואה להזמנה לא נעשתה</span>':"";
+  return`<span class="mt bad">✕ שונה מהמונה שבהזמנה (<bdi dir="ltr">${esc(r.meterNumber)}</bdi>)</span>${same&&!a.doneAt?`<span class="mt wait">נשלח לבירור במשרד ${fmtD(a.at)}</span>`:same&&a.result==="order"?'<span class="mt wait">המשרד בדק: המונה שבהזמנה הוא הנכון. לבדוק שוב באתר</span>':W()?'<button class="btn danger sm" type="button" data-meterask>שלח לבירור במשרד</button>':""}`;}
+function mDraw(r,v){const i=document.querySelector('[data-fef="siteMeter"]'),b=$("mBox");if(i){const s=mState(r,v);i.classList.toggle("mok",s==="ok");i.classList.toggle("mbad",s==="bad");}if(b)b.innerHTML=mInfo(r,v);}
+document.addEventListener("input",e=>{const i=e.target.closest&&e.target.closest('[data-fef="siteMeter"]');if(!i||!openId)return;const r=rows.find(x=>x.id===openId);if(r)mDraw(r,i.value);});
+document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
+  if((b=g("[data-meterask]"))){const id=openId,r=rows.find(x=>x.id===id),v=(document.querySelector('[data-fef="siteMeter"]')||{}).value||"";if(!r||!W()||mState(r,v)!=="bad")return;b.disabled=true;
+    if(await patch(id,{meterAsk:{site:v.trim(),at:now(),byName:myNm||"",order:r.meterNumber||""}})){await notify("meter_"+id+"_"+now(),{type:"meter",to:"anna",clientId:id,text:`מונה שונה באתר – ${r.name||""}: באתר ${v.trim()}, בהזמנה ${r.meterNumber}`});await HZ.pull().catch(()=>{});say2("נשלח לבירור במשרד");const q=rows.find(x=>x.id===id);if(q&&openId===id)mDraw(q,v);}else b.disabled=false;return;}
+  if((b=g("[data-meterfix]"))&&isOffice()&&W()){const[res,id]=[b.dataset.meterfix,b.dataset.cid],r=rows.find(x=>x.id===id);if(!r||!r.meterAsk)return;b.disabled=true;
+    if(await patch(id,{meterAsk:{...r.meterAsk,doneAt:now(),doneByName:myNm||"",result:res},...(res==="site"?{meterNumber:r.meterAsk.site}:{})})){await HZ.pull().catch(()=>{});say2(res==="site"?"מספר המונה בתיק עודכן":"השטח יראה שהמונה שבהזמנה נכון");}else b.disabled=false;}});
+
 /* ---------- פאנל שטח: כרטיס עם 3 כפתורים, ומסך "ביצוע דיווח" אחד לפי סדר העבודה ---------- */
 const ICO={nav:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2 4 21l8-4 8 4z"/></svg>',tel:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.2.4 2.4.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.6.1.3 0 .7-.2 1z"/></svg>'};
 const doneAt=r=>r.workDoneAt||0;
@@ -854,7 +969,7 @@ function chkPhotos(r,k){const ef=efNow(r),rep=(r.reportPhotos||[]).filter(p=>p&&
 function siteMissing(r){const P=preNow(r),ef=efNow(r),m=[],U=isUpg(r),left=CHECK.filter(([k])=>!(P.items||{})[k]).length;
   if(left)m.push(left===1?"בדיקה אחת שלא סומנה":left+" בדיקות שלא סומנו");
   if(!chkPhotos(r,"panel").length)m.push("תמונה של לוח החשמל");
-  if(!U){if(!ef.siteMeter)m.push("מספר מונה באתר");if(!chkPhotos(r,"meter").length)m.push("תמונה של המונה");if(!ef.prodMeter&&r.hasProdMeter==null)m.push("האם יש מונה ייצור");if(needProd(r,ef)&&!chkPhotos(r,"prod").length)m.push("תמונה של מיקום מונה הייצור");}
+  if(!U){if(!chkPhotos(r,"meter").length)m.push(ef.siteMeter?"תמונה של המונה":"מונה באתר: מספר או תמונה");if(!ef.prodMeter&&r.hasProdMeter==null)m.push("האם יש מונה ייצור");if(needProd(r,ef)&&!chkPhotos(r,"prod").length)m.push("תמונה של מיקום מונה הייצור");}
   return m;}
 const siteDone=r=>!!((r.entryForm||{}).submittedAt&&(r.preRoof||{}).at);
 const layState=l=>!l?["אין הצבה","var(--g1)"]:l.status==="approved"?["אושרה ע״י הלקוח","var(--ok)"]:["טרם אושרה","var(--g3)"];
@@ -874,7 +989,7 @@ function fieldCard(r){
   const noTel=!tel&&!d;
   return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)} ${clsBadge(r)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
     ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}${FD[r.id]&&FD[r.id].pending?`<p class="hint" style="margin:0;color:var(--bad)">⏳ סימונים שמורים בטלפון ממתינים לקליטה</p>`:""}
-    ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}</div>`:""}
+    ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}${!d&&FM.rad&&myPos?`<span class="tag">${posOf(r)?kmT(kmOf(myPos,posOf(r)))+" ק״מ ממך":"מיקום לא ידוע"}</span>`:""}</div>`:""}
     <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
     <div class="f3"><button class="btn primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button>
       ${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:`<button class="btn" type="button" disabled>${ICO.nav} אין כתובת</button>`}
@@ -911,13 +1026,13 @@ function renderField(r){
   ${step(1,"פרטי הלקוח","","",`${r.fieldNote?`<p class="note" style="white-space:pre-wrap"><b>הערה מהמשרד:</b> ${esc(r.fieldNote)}</p>`:""}
     <dl class="fdl">${row("כתובת",r.address)}${row("איש קשר",r.contactName&&r.contactName!==r.name?r.contactName:"")}${row("טלפון",r.phone)}${row("מיקום הגג",r.roofLocation)}${row("סוג גג",r.roof)}${row("סוג הזמנה",U?"שדרוג":"התקנה חדשה")}${row("הספק AC",r.acKw&&r.acKw+" קו״ט")}${row("הספק DC",r.dcKw&&r.dcKw+" קו״ט")}${row("ממיר",r.inverter)}${row("אגירה",r.storageKw)}${row("גודל חיבור",r.connection)}${row("מונה שבהזמנה",r.meterNumber)}${row("מונה ייצור",r.hasProdMeter===true?"נדרש":r.hasProdMeter===false?"לא נדרש":"")}${row("מס׳ PV",r.pvRef)}${row("תאריך ביצוע",fmtIso(r.execDate))}</dl>
     ${r.meterVerify?'<p class="hint" style="color:var(--bad)">מספר המונה נרשם מכתב יד – לאמת באתר.</p>':""}
-    <div class="f2">${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:""}${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:""}</div>
+    <div class="f2">${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} וויז</a><a class="btn" href="${esc(gmapUrl(r))}" target="_blank" rel="noopener">${ICO.nav} גוגל מפות</a>`:""}${w?`<button class="btn" type="button" data-pinat="${esc(r.id)}">📍 ${geoXY(r.roofGeo)?"עדכון המיקום המדויק":"נעיצת מיקום מדויק"}</button>`:""}${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:""}</div>${geoXY(r.roofGeo)?'<p class="hint" style="margin:6px 0 0;color:var(--ok)">✓ ננעץ מיקום מדויק, והניווט מוביל אליו</p>':""}
     ${(r.roofPhotos||[]).some(p=>p&&p.id)?`<p class="hint" style="margin:10px 0 4px">תמונות הגג</p><div class="efph">${thumbs(r.roofPhotos.filter(p=>p&&p.id))}</div>`:""}
     ${pvBlock(r)}${merkazBlock(r)}<div class="linkrow">${fileLink(r.measureFile,"מדידה")}</div>`,"st1")}
   ${step(2,"טופס כניסה לאתר",sd?"הוגש "+fmtD(r.entryForm.submittedAt):"לא הוגש",sd?"var(--ok)":"var(--g3)",`
     ${CHECK.map(([k,l])=>`<div class="fchk ${it[k]==="issue"?"bad":""}"><div class="lbl">${l}</div><div class="tri">${[["ok","תקין"],["issue","בעיה"],["na","לא רלוונטי"]].map(([v,t])=>`<button type="button" data-fchk="${k}" data-v="${v}" aria-pressed="${it[k]===v}" ${dis}>${t}</button>`).join("")}</div><div class="efph">${thumbs(chkPhotos(r,k))}${cam(k,l)}</div></div>`).join("")}
     <div class="grid" style="margin-top:12px">
-      <label class="f">מס׳ מונה באתר${U?" (לא חובה)":""}<input data-fef="siteMeter" dir="ltr" inputmode="numeric" value="${esc(ef.siteMeter||"")}" ${ro}></label>
+      <div class="f mwrap"><label class="f">מס׳ מונה באתר${U?" (לא חובה)":""}<input data-fef="siteMeter" class="${({ok:"mok",bad:"mbad"})[mState(r,ef.siteMeter)]||""}" dir="ltr" inputmode="numeric" value="${esc(ef.siteMeter||"")}" ${ro}></label><div id="mBox" role="status">${mInfo(r,ef.siteMeter)}</div><div class="efph">${thumbs(chkPhotos(r,"meter"))}${cam("meter","מונה")}</div></div>
       <div class="f" style="font-size:13px;color:var(--muted)">יש מונה ייצור?<br><span class="yn">${["כן","לא"].map(o=>`<button type="button" data-fyn="${o}" aria-pressed="${(ef.prodMeter||(r.hasProdMeter===true?"כן":r.hasProdMeter===false?"לא":""))===o}" ${dis}>${o}</button>`).join("")}</span></div>
       <label class="f full">תקשורת באתר<input data-fef="comm" value="${esc(ef.comm||"")}" placeholder="למשל: אינטרנט ליד הלוח, נדרש ראוטר" ${ro}></label>
       <label class="f full">ממצאים והערות<textarea data-fpre="notes" placeholder="למשל: רטיבות בתקרה בחדר השינה, לוח ללא פחת" ${ro}>${esc(P.notes||"")}</textarea></label></div>
