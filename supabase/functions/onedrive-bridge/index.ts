@@ -2,15 +2,19 @@
 // the OneDrive of pv@menergy.co.il, with nobody signed in.
 //
 // Sign-in is OAuth 2.0 (authorization code + PKCE, delegated): PV approves once in
-// a browser. The scope is Files.ReadWrite.AppFolder, so the app reaches only its own
-// folder ("Apps/Maorot Files Bridge"), never PV's other files or mail.
+// a browser. Files.ReadWrite.AppFolder: only the app's own folder ("Apps/Maorot Files
+// Bridge"), never PV's other files. Mail.Send: to send, not to read. Mail goes out only for
+// the documents that rayops-docs put in hz_mail_queue.
 //
 //   POST {action:"link"}   a manager of RayOps; -> { url } good for one hour, one use
 //   GET  ?go=<ticket>      sends the browser to Microsoft
 //   GET  ?code=&state=     Microsoft's answer; keeps the refresh token, encrypted
-//   POST x-hz-cron         pg_cron; copies one batch
+//   POST x-hz-cron         pg_cron; sends waiting mail and copies one batch. {action:"mail"} = mail only
 //
-// It only ADDS copies. It never deletes or changes a file in Supabase.
+//   {action:"restore", names}  brings archived photos of a maintenance report back to the storage
+//   {action:"purge", limit}    by hand only: removes old photo files whose copy in OneDrive was just checked again
+//
+// The regular run only ADDS copies.
 // Deploy with "Verify JWT" off: every way in is checked here.
 // Secret that Nadav sets himself in the dashboard: ONEDRIVE_CLIENT_SECRET.
 
@@ -28,7 +32,8 @@ const PAGE = "https://rishmenergy79.github.io/maorot-apps/hatzavot/onedrive.html
 const ORIGIN = "https://rishmenergy79.github.io";
 const LOGIN = `https://login.microsoftonline.com/${TENANT}/oauth2/v2.0`;
 const GRAPH = "https://graph.microsoft.com/v1.0";
-const SCOPE = "Files.ReadWrite.AppFolder User.Read offline_access";
+const SCOPE = "Files.ReadWrite.AppFolder User.Read offline_access"; // the copies ask only for this, so they go on also when mail was not approved
+const MAIL = "Mail.Send User.Read offline_access";
 const HOUR = 3600_000;
 
 const enc = new TextEncoder();
@@ -99,6 +104,33 @@ async function trouble(db: Db, why: string) {
   await db.rpc("hz_od_alert", { p_why: why });
 }
 
+async function sendMail(db: Db) {
+  if (!SECRET) return { sent: 0 };
+  const kept = await cfg.get(db, "od_token");
+  const { count } = await db.from("hz_mail_queue").select("id", { count: "exact", head: true }).is("sent_at", null);
+  if (!count) return { sent: 0 };
+  if (!kept?.mail) return { sent: 0, mail: "need_consent" };
+  const { data: list } = await db.rpc("hz_mail_claim");
+  if (!list?.length) return { sent: 0 };
+  let sent = 0, at = "", why = "";
+  try { const t = await token({ grant_type: "refresh_token", refresh_token: await open(kept), scope: MAIL }); if (t.ok) at = t.j.access_token; else why = "token:" + (t.j.error ?? t.status); } catch { why = "token"; }
+  for (const m of list) {
+    let err = why;
+    if (at) try {
+      const attachments = [];
+      for (const f of m.files) {
+        const got = await db.storage.from("hatzavot").download(f.id); if (got.error) throw new Error("read");
+        attachments.push({ "@odata.type": "#microsoft.graph.fileAttachment", name: f.name, contentType: f.type, contentBytes: b64(new Uint8Array(await got.data.arrayBuffer())) });
+      }
+      const r = await fetch(`${GRAPH}/me/sendMail`, { method: "POST", headers: { Authorization: `Bearer ${at}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ message: { subject: m.subject, body: { contentType: "HTML", content: `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px">${m.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</div>` }, toRecipients: m.rcpt.map((address: string) => ({ emailAddress: { address } })), attachments } }) });
+      if (r.status !== 202) throw new Error("http_" + r.status);
+    } catch (e) { err = String((e as Error)?.message ?? e).slice(0, 60); }
+    await db.rpc("hz_mail_done", { p_id: m.id, p_err: err || null }); if (!err) sent++;
+  }
+  return { sent };
+}
+
 async function copyBatch(db: Db) {
   if (!SECRET) return { skipped: "no_secret" };
   const kept = await cfg.get(db, "od_token");
@@ -150,6 +182,59 @@ async function copyBatch(db: Db) {
   } finally { await db.rpc("hz_od_release"); }
 }
 
+async function access(db: Db) {
+  const kept = await cfg.get(db, "od_token"); if (!kept || !SECRET) throw new Error("not_connected");
+  const t = await token({ grant_type: "refresh_token", refresh_token: await open(kept) }); if (!t.ok) throw new Error("token");
+  return { Authorization: `Bearer ${t.j.access_token}` };
+}
+const OLD = "maintenance-reports";
+
+async function restore(db: Db, names: unknown) {
+  const ask = (Array.isArray(names) ? names : []).filter((n) => typeof n === "string" && /^reports\/[A-Za-z0-9\/_.\-]+\.jpg$/.test(n)).slice(0, 400);
+  const { data: list, error } = await db.rpc("hz_od_archived", { p_names: ask });
+  if (error) throw new Error("list");
+  if (!list?.length) return { restored: 0, left: 0 };
+  const auth = await access(db), q = list.slice(), end = Date.now() + 45_000; let ok = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (q.length && Date.now() < end) {
+      const f = q.shift();
+      try {
+        const g = await fetch(`${GRAPH}/me/drive/items/${encodeURIComponent(f.item)}/content`, { headers: auth, signal: AbortSignal.timeout(30000) });
+        if (!g.ok) continue;
+        const b = new Uint8Array(await g.arrayBuffer());
+        if (b.length !== Number(f.size) || quickXor(b) !== f.hash) continue;
+        const { error: e } = await db.storage.from(OLD).upload(f.name, b, { contentType: "image/jpeg", upsert: true });
+        if (!e) ok++;
+      } catch { /* counted as left */ }
+    }
+  }));
+  return { restored: ok, left: list.length - ok };
+}
+
+async function purge(db: Db, limit: number) {
+  const { data: list, error } = await db.rpc("hz_od_purgeable", { p_limit: Math.max(1, Math.min(400, limit || 1)) });
+  if (error) throw new Error("list");
+  if (!list?.length) return { removed: 0 };
+  const auth = await access(db), good: string[] = [];
+  for (let i = 0; i < list.length; i += 20) { // the copy is looked at again, now, before anything is removed
+    const part = list.slice(i, i + 20);
+    const r = await fetch(`${GRAPH}/$batch`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+      body: JSON.stringify({ requests: part.map((f: { item: string }, n: number) => ({ id: String(n), method: "GET", url: `/me/drive/items/${f.item}?$select=id,size,file,deleted` })) }) });
+    if (!r.ok) break;
+    for (const a of (await r.json()).responses ?? []) {
+      const f = part[Number(a.id)], b = a.body;
+      if (a.status === 200 && f && !b.deleted && b.id === f.item && Number(b.size) === Number(f.size) && b.file?.hashes?.quickXorHash === f.hash) good.push(f.name);
+    }
+  }
+  let removed = 0;
+  for (let i = 0; i < good.length; i += 100) {
+    const part = good.slice(i, i + 100), { error: e } = await db.storage.from(OLD).remove(part);
+    if (e) break;
+    removed += (await db.rpc("hz_od_freed", { p_names: part })).data ?? 0;
+  }
+  return { checked: list.length, good: good.length, removed };
+}
+
 export async function handle(req: Request): Promise<Response> {
   const db: Db = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -161,21 +246,21 @@ export async function handle(req: Request): Promise<Response> {
       if (!s?.id || !same(s.id, q.get("go")!) || s.used || Date.now() - s.at > HOUR) return page("expired");
       const challenge = b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s.verifier))));
       return go(`${LOGIN}/authorize?` + new URLSearchParams({ client_id: CLIENT, response_type: "code", redirect_uri: SELF, response_mode: "query",
-        scope: SCOPE, state: s.id, code_challenge: challenge, code_challenge_method: "S256", login_hint: OWNER }));
+        scope: SCOPE + " Mail.Send", state: s.id, code_challenge: challenge, code_challenge_method: "S256", login_hint: OWNER }));
     }
     const s = await cfg.get(db, "od_state");
     if (!q.get("state") || !s?.id || !same(s.id, q.get("state")!) || s.used || Date.now() - s.at > HOUR) return page("expired");
     if (q.get("error")) return page(/consent|AADSTS90094|AADSTS65001/.test(q.get("error") + " " + q.get("error_description")) ? "consent" : "declined");
     if (!q.get("code")) return page("error");
     await cfg.set(db, "od_state", { ...s, used: true });
-    const t = await token({ grant_type: "authorization_code", code: q.get("code")!, redirect_uri: SELF, code_verifier: s.verifier });
+    const t = await token({ grant_type: "authorization_code", code: q.get("code")!, redirect_uri: SELF, code_verifier: s.verifier, scope: SCOPE + " Mail.Send" });
     if (!t.ok || !t.j.refresh_token) return page(t.j.error === "invalid_client" ? "secret" : "error");
     const auth = { Authorization: `Bearer ${t.j.access_token}` };
     const who = await fetch(`${GRAPH}/me?$select=userPrincipalName`, { headers: auth, signal: AbortSignal.timeout(20000) }).then((r) => r.json()).catch(() => ({}));
     if (String(who.userPrincipalName ?? "").toLowerCase() !== OWNER) return page("wrong");
     const root = await fetch(`${GRAPH}/me/drive/special/approot`, { headers: auth, signal: AbortSignal.timeout(20000) });
     if (!root.ok) return page("folder");
-    await cfg.set(db, "od_token", { ...(await seal(t.j.refresh_token)), by: OWNER, at: Date.now() });
+    await cfg.set(db, "od_token", { ...(await seal(t.j.refresh_token)), by: OWNER, at: Date.now(), mail: /Mail\.Send/i.test(String(t.j.scope ?? "")) });
     await cfg.set(db, "od_status", { ok: true, at: Date.now() });
     return page("ok");
   }
@@ -185,7 +270,14 @@ export async function handle(req: Request): Promise<Response> {
   if (cron) {
     const want = String((await cfg.get(db, "cron")) ?? "");
     if (want.length < 32 || !same(want, cron)) return out(401, { ok: false });
-    try { return out(200, { ok: true, ...(await copyBatch(db)) }); } catch (e) { return out(500, { ok: false, error: String((e as Error)?.message).slice(0, 40) }); }
+    const job = await req.json().catch(() => ({}));
+    try {
+      if (job.action === "restore") return out(200, { ok: true, ...(await restore(db, job.names)) });
+      if (job.action === "purge") return out(200, { ok: true, ...(await purge(db, Number(job.limit))) });
+    } catch (e) { return out(500, { ok: false, error: String((e as Error)?.message).slice(0, 40) }); }
+    let mail = {}; try { mail = await sendMail(db); } catch { /* the copies do not wait for the mail */ }
+    if (job.action === "mail") return out(200, { ok: true, ...mail });
+    try { return out(200, { ok: true, ...mail, ...(await copyBatch(db)) }); } catch (e) { return out(500, { ok: false, error: String((e as Error)?.message).slice(0, 40) }); }
   }
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const { data: who } = jwt ? await createClient(URL_, ANON, { auth: { persistSession: false, autoRefreshToken: false } }).auth.getUser(jwt) : { data: null };
