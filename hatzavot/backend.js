@@ -147,18 +147,24 @@
   const u8 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
   // "notifications on" is remembered on the device, so signing out and in again does not ask anew
   const PK = "hatzavot-push", keepPush = v => { try { localStorage.setItem(PK, v); } catch (_) {} }, wantPush = () => { try { return localStorage.getItem(PK) === "1"; } catch (_) { return false; } };
+  // a service worker that never got ready left the button waiting for ever
+  const ready = async () => { const w = navigator.serviceWorker; if (!await w.getRegistration()) await w.register("sw.js");
+    return Promise.race([w.ready, new Promise((_, no) => setTimeout(() => { const e = new Error("sw not ready"); e.msg = "האפליקציה עוד לא סיימה להיטען. לסגור, לפתוח שוב ולנסות"; no(e); }, 12000))]); };
   const push = {
     ok: () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
     async current() { if (!this.ok()) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; },
     async on() {
       if (await Notification.requestPermission() !== "granted") return "denied";
-      const { key } = await users("push_key"), r = await navigator.serviceWorker.ready;
+      const { key } = await users("push_key"), r = await ready();
       let s = await r.pushManager.getSubscription();
       if (s && btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey || []))) !== btoa(String.fromCharCode(...u8(key)))) { await s.unsubscribe(); s = null; }
       s = s || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
       const { error } = await sb.rpc("hz_push_save", { p: s.toJSON() }); if (error) throw fail(error);
       keepPush("1"); return "on";
     },
+    // on = allowed here, subscribed, and the server has just kept it
+    async state() { if (!this.ok()) return "no"; if (Notification.permission === "denied") return "denied"; if (Notification.permission !== "granted") return "off";
+      const s = await this.current().catch(() => null); if (!s) return "off"; const { error } = await sb.rpc("hz_push_save", { p: s.toJSON() }); return error ? "err" : "on"; },
     async off(signOut) { if (!signOut) keepPush("0"); const s = await this.current(); if (s) { await sb.rpc("hz_push_drop", { p_endpoint: s.endpoint }); await s.unsubscribe(); } },
     // the phone may have been used by someone else before: make sure the device is registered to whoever is signed in
     async renew() { if (!this.ok() || Notification.permission !== "granted") return; const s = await this.current();

@@ -70,7 +70,8 @@ h1{font-family:var(--f-display);font-weight:700;font-size:26px;margin:12px 0 2px
     </div>
     <h1 style="display:flex;align-items:center;gap:10px"><img src="icons/icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,.18)"><span dir="ltr">RayOps</span></h1>
     <p class="sub" id="subLine">תפעול · הצבות · סטטוס</p>
-    <p class="ver" id="ver">גרסה 2.29 · 29.12.2026</p>
+    <p class="ver" id="ver">גרסה 2.30 · 29.12.2026</p>
+    <div class="hrow"><button class="btn sm tgl" type="button" id="pushBtn" aria-pressed="false" hidden></button><button class="btn sm" type="button" id="instRow" data-inst-how hidden>📲 התקנת האפליקציה בטלפון</button></div>
     <div class="pipe" id="pipe"></div>
   </div>
 </section>
@@ -377,6 +378,14 @@ body.xlon #officeView,body.xlon #listTitle,body.xlon #clsBar,body.xlon #list{dis
 .xkv{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}.xkv div{font-weight:600;overflow-wrap:anywhere;white-space:pre-line}.xkv small{display:block;color:var(--muted);font-weight:400;font-size:12px}.xkv .w{grid-column:1/-1}
 @media (max-width:700px){.xtabs{flex-wrap:nowrap;overflow-x:auto;margin-inline:-6px}.xtabs button{white-space:nowrap}.xbox{padding:10px 8px}.xfl input{max-width:none}}
 .devrow{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px}.devrow .t{flex:1}.devrow b{display:block}
+.btn.tgl{background:#e3e7ee;color:#4b5563;border-color:#b8c0cc}.btn.tgl::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#8a94a3;margin-inline-end:6px}.btn.tgl[aria-pressed="true"]{background:#15803d;color:#fff;border-color:#15803d}.btn.tgl[aria-pressed="true"]::before{background:#b7f7cd}input[type=checkbox]{accent-color:#15803d}
+.hrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.hrow .btn{min-height:40px}
+.btn.wa{color:#0b7a3e;border-color:#25a35a;background:var(--surface)}.btn.wa[disabled]{color:var(--muted);border-color:var(--line)}:root[data-theme="dark"] .btn.wa:not([disabled]){color:#5fe39a}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.wa:not([disabled]){color:#5fe39a}}
+.fc2 .full{grid-column:1/-1}.f2 .btn small{display:block;font-size:11px;font-weight:500;opacity:.8}.f2.fc2{margin-top:6px}
+.cmis{background:var(--warnS);border-radius:10px;padding:8px 12px;font-size:14px;margin:4px 0}.cmb{display:block;font:inherit;font-weight:700;color:var(--fg);background:none;border:0;padding:8px 0;min-height:40px;cursor:pointer;text-align:start;text-decoration:underline}
+.fst{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff;color:#14213d;border-radius:10px;padding:6px 12px;margin:4px 0 8px;font-size:14px}.fnl{font:inherit;font-size:14px;color:#fff;background:none;border:0;text-decoration:underline;padding:6px 0;min-height:36px;cursor:pointer}
+.insd{border:1px solid var(--line);border-radius:12px;padding:0 12px;margin-top:10px;text-align:start}.insd summary{font-weight:700;padding:12px 0;cursor:pointer}.ins{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:10px;counter-reset:i}.ins li{display:flex;gap:10px;align-items:center;counter-increment:i}.ins i{flex:none;width:42px;height:42px;border-radius:11px;background:var(--chip);color:var(--blue);display:grid;place-items:center;position:relative}.ins i::after{content:counter(i);position:absolute;top:-5px;inset-inline-start:-5px;background:var(--navy);color:#fff;font:700 11px/17px var(--f-body);width:17px;height:17px;border-radius:50%;text-align:center}
+#topBtn{position:fixed;z-index:30;inset-inline-end:16px;bottom:calc(18px + env(safe-area-inset-bottom,0px));width:50px;height:50px;border-radius:50%;border:2px solid #fff;background:var(--navy);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px rgba(8,20,60,.4)}
 .f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .f3 .btn,.f2 .btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:50px;padding:6px;white-space:normal;text-align:center;line-height:1.25}
 .lay3 .btn{font-size:14px;min-height:58px}.btn.wait{background:var(--warnS);border-color:var(--g3)}
@@ -387,7 +396,7 @@ body.xlon #officeView,body.xlon #listTitle,body.xlon #clsBar,body.xlon #list{dis
 .fdl{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin:0}.fdl div{min-width:0}.fdl dt{font-size:12px;color:var(--muted)}.fdl dd{margin:0;font-weight:700;overflow-wrap:anywhere}
 .fchk{border-top:1px solid var(--line);padding:10px 0}.fchk .lbl{font-weight:700;margin-bottom:6px}.fchk.bad{border-inline-start:4px solid var(--bad);padding-inline-start:8px}
 .fchk .tri{display:flex}.fchk .tri button{flex:1;min-height:46px;font-size:15px}.fstep .addph{width:84px;height:64px}
-.fseg{width:100%;grid-column:1/-1}.fseg button{flex:1}
+.fseg{width:100%;grid-column:1/-1}.fseg button{flex:1;padding-inline:6px}
 .lamp{display:inline-block;width:12px;height:12px;border-radius:50%;background:#22c55e;box-shadow:0 0 8px 3px rgba(34,197,94,.85);flex:0 0 auto;animation:lampb 1.1s ease-in-out infinite;vertical-align:middle;margin-inline-end:6px}
 @keyframes lampb{0%,100%{opacity:1}50%{opacity:.2}}
 @media (prefers-reduced-motion:reduce){.lamp{animation:none;box-shadow:0 0 6px 2px rgba(34,197,94,.8)}}
@@ -448,11 +457,12 @@ body.xlon #officeView,body.xlon #listTitle,body.xlon #clsBar,body.xlon #list{dis
     <button class="pbtn" type="button" id="pvCancel">ביטול</button><button class="pbtn on" type="button" id="pvSave">שמירת הסימון</button>
   </div>
 </div>
+<button type="button" id="topBtn" aria-label="חזרה לראש הדף" title="חזרה לראש הדף" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg></button>
 <input type="file" id="filePick" hidden>
 
 <script defer src="lib/supabase.js?v=cd6b2c2015"></script>
 <script defer src="config.js?v=0aa6f50b72"></script>
-<script defer src="backend.js?v=fa6bf56029"></script>
-<script defer src="app.js?v=f344ea566e"></script>
+<script defer src="backend.js?v=15ead2e373"></script>
+<script defer src="app.js?v=5ec655685b"></script>
 </body>
 </html>
