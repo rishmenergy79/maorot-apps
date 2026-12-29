@@ -11,7 +11,10 @@
 //   GET  ?code=&state=     Microsoft's answer; keeps the refresh token, encrypted
 //   POST x-hz-cron         pg_cron; sends waiting mail and copies one batch. {action:"mail"} = mail only
 //
-// It only ADDS copies. It never deletes or changes a file in Supabase.
+//   {action:"restore", names}  brings archived photos of a maintenance report back to the storage
+//   {action:"purge", limit}    by hand only: removes old photo files whose copy in OneDrive was just checked again
+//
+// The regular run only ADDS copies.
 // Deploy with "Verify JWT" off: every way in is checked here.
 // Secret that Nadav sets himself in the dashboard: ONEDRIVE_CLIENT_SECRET.
 
@@ -179,6 +182,59 @@ async function copyBatch(db: Db) {
   } finally { await db.rpc("hz_od_release"); }
 }
 
+async function access(db: Db) {
+  const kept = await cfg.get(db, "od_token"); if (!kept || !SECRET) throw new Error("not_connected");
+  const t = await token({ grant_type: "refresh_token", refresh_token: await open(kept) }); if (!t.ok) throw new Error("token");
+  return { Authorization: `Bearer ${t.j.access_token}` };
+}
+const OLD = "maintenance-reports";
+
+async function restore(db: Db, names: unknown) {
+  const ask = (Array.isArray(names) ? names : []).filter((n) => typeof n === "string" && /^reports\/[A-Za-z0-9\/_.\-]+\.jpg$/.test(n)).slice(0, 400);
+  const { data: list, error } = await db.rpc("hz_od_archived", { p_names: ask });
+  if (error) throw new Error("list");
+  if (!list?.length) return { restored: 0, left: 0 };
+  const auth = await access(db), q = list.slice(), end = Date.now() + 45_000; let ok = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (q.length && Date.now() < end) {
+      const f = q.shift();
+      try {
+        const g = await fetch(`${GRAPH}/me/drive/items/${encodeURIComponent(f.item)}/content`, { headers: auth, signal: AbortSignal.timeout(30000) });
+        if (!g.ok) continue;
+        const b = new Uint8Array(await g.arrayBuffer());
+        if (b.length !== Number(f.size) || quickXor(b) !== f.hash) continue;
+        const { error: e } = await db.storage.from(OLD).upload(f.name, b, { contentType: "image/jpeg", upsert: true });
+        if (!e) ok++;
+      } catch { /* counted as left */ }
+    }
+  }));
+  return { restored: ok, left: list.length - ok };
+}
+
+async function purge(db: Db, limit: number) {
+  const { data: list, error } = await db.rpc("hz_od_purgeable", { p_limit: Math.max(1, Math.min(400, limit || 1)) });
+  if (error) throw new Error("list");
+  if (!list?.length) return { removed: 0 };
+  const auth = await access(db), good: string[] = [];
+  for (let i = 0; i < list.length; i += 20) { // the copy is looked at again, now, before anything is removed
+    const part = list.slice(i, i + 20);
+    const r = await fetch(`${GRAPH}/$batch`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+      body: JSON.stringify({ requests: part.map((f: { item: string }, n: number) => ({ id: String(n), method: "GET", url: `/me/drive/items/${f.item}?$select=id,size,file,deleted` })) }) });
+    if (!r.ok) break;
+    for (const a of (await r.json()).responses ?? []) {
+      const f = part[Number(a.id)], b = a.body;
+      if (a.status === 200 && f && !b.deleted && b.id === f.item && Number(b.size) === Number(f.size) && b.file?.hashes?.quickXorHash === f.hash) good.push(f.name);
+    }
+  }
+  let removed = 0;
+  for (let i = 0; i < good.length; i += 100) {
+    const part = good.slice(i, i + 100), { error: e } = await db.storage.from(OLD).remove(part);
+    if (e) break;
+    removed += (await db.rpc("hz_od_freed", { p_names: part })).data ?? 0;
+  }
+  return { checked: list.length, good: good.length, removed };
+}
+
 export async function handle(req: Request): Promise<Response> {
   const db: Db = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -215,6 +271,10 @@ export async function handle(req: Request): Promise<Response> {
     const want = String((await cfg.get(db, "cron")) ?? "");
     if (want.length < 32 || !same(want, cron)) return out(401, { ok: false });
     const job = await req.json().catch(() => ({}));
+    try {
+      if (job.action === "restore") return out(200, { ok: true, ...(await restore(db, job.names)) });
+      if (job.action === "purge") return out(200, { ok: true, ...(await purge(db, Number(job.limit))) });
+    } catch (e) { return out(500, { ok: false, error: String((e as Error)?.message).slice(0, 40) }); }
     let mail = {}; try { mail = await sendMail(db); } catch { /* the copies do not wait for the mail */ }
     if (job.action === "mail") return out(200, { ok: true, ...mail });
     try { return out(200, { ok: true, ...mail, ...(await copyBatch(db)) }); } catch (e) { return out(500, { ok: false, error: String((e as Error)?.message).slice(0, 40) }); }

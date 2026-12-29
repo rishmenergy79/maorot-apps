@@ -1155,7 +1155,7 @@ function clearForm(){
 }
 
 /* ---------- Supabase: שמירת הדוח בענן ---------- */
-const APP_VERSION = '2026.12.13.1';
+const APP_VERSION = '2026.12.29.1';
 const SUPABASE = {
   url:    'https://yajugfebxmehsiegoutp.supabase.co',
   key:    'sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc',
@@ -1237,6 +1237,9 @@ function joinVal(v){ return Array.isArray(v) ? v.join(', ') : (v || null); }
 async function saveToCloud(){
   const isEdit = !!EDIT.id;
   if(!AUTH || !AUTH.token) throw new Error('יש להתחבר מחדש לפני השליחה');
+  /* שמירה בלי כל התמונות הייתה מוחקת אותן מהדוח */
+  if(isEdit && !EDIT.loaded) throw new Error('הדוח לא נטען במלואו לעריכה. לרענן את העמוד ולנסות שוב');
+  if(isEdit && EDIT.missing) throw new Error(EDIT.missing + ' תמונות של הדוח לא נטענו. לרענן את העמוד ולפתוח שוב את העריכה, כדי שלא יימחקו מהדוח');
 
   // 1 — רשימת הקבצים (התמונות וקובץ הדוח). השמות נקבעים כאן, הנתיב המלא בשרת.
   const uploads = [];          // {name, blob}
@@ -1521,6 +1524,13 @@ const EDIT = { id: null, version: 1 };
 
 async function loadForEdit(){
   toast('טוען את הדוח לעריכה…');
+  /* תמונות של דוחות ישנים שמורות בארכיון, וחוזרות משם לפני העריכה */
+  for(let i = 0; i < 4; i++){
+    const a = await submitFn({action: 'restore', id: EDIT.id});
+    if(!a.left) break;
+    if(i === 3) throw new Error('חלק מהתמונות לא חזרו מהארכיון. לנסות שוב בעוד כמה דקות');
+    toast('מביא תמונות מהארכיון…');
+  }
   const r = await fetch(SUPABASE.url + '/functions/v1/list-reports', {
     method: 'POST',
     headers: sbHeaders({'Content-Type': 'application/json'}),
@@ -1618,14 +1628,16 @@ async function loadForEdit(){
   Object.keys(rep.photos || {}).forEach(k => {
     (rep.photos[k] || []).forEach(p => { byField[p.path] = k; });
   });
-  let n = 0;
+  let n = 0, want = 0;
   for(const key of Object.keys(rep.photos || {})){
     files[key] = [];
     for(const p of (rep.photos[key] || [])){
+      want++;
       const u = urls.find(x => x.url && x.url.indexOf(p.path.split('/').pop()) > -1);
       if(!u) continue;
       try{
         const resp = await fetch(u.url);
+        if(!resp.ok) throw new Error('status ' + resp.status);
         const blob = await resp.blob();
         const dataUrl = await new Promise(res => {
           const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob);
@@ -1638,6 +1650,8 @@ async function loadForEdit(){
     if(card && card._render) card._render();
   }
 
+  EDIT.missing = want - n;
+  EDIT.loaded = true;
   document.querySelector('.btn.send').textContent = '💾 שמירת עריכה';
   const hero = document.querySelector('.hero-body');
   if(hero && !document.getElementById('editBanner')){
@@ -1651,7 +1665,7 @@ async function loadForEdit(){
     hero.appendChild(d);
   }
   tick();
-  toast('הדוח נטען · ' + n + ' תמונות');
+  toast('הדוח נטען · ' + n + ' תמונות' + (EDIT.missing ? ' · ' + EDIT.missing + ' לא נטענו' : ''));
 }
 
 /* ---------- התחברות משתמשים ---------- */
