@@ -168,11 +168,11 @@ async function withBusy(key,fn){busy[key]=true;renderFile();try{await fn();}catc
 // התראות כלליות: לכל משתמש משרד מהרגע שנוצר, וסימון "נקרא" לכל אחד בנפרד (rd_<user id>). to="anna" הוא השם הישן של "המשרד"
 const nMine=n=>n.toUserId?!!me&&n.toUserId===me.id:n.to==="anna"||!n.to&&(!n.toRole||[].concat(n.toRole).includes(role));
 const nRead=n=>!!(n.read||me&&n["rd_"+me.id]),bellOff=()=>!!(me&&settings["bellOff_"+me.id]);
-function renderPipe(){
+function renderPipe(){if(isOffice()&&stageF==="comp")stageF="all";
   const cnt={};STAGES.forEach(s=>cnt[s.k]=0);
   rows.forEach(r=>{const s=stage(r);cnt[s]++;if(s!=="pool"&&missing(r).length)cnt.incomplete++;});
-  if(!isOffice()){const o=rows.filter(r=>inField(r)),n=o.filter(doneAt).length;if(stageF!=="done")stageF="all";
-    $("pipe").innerHTML=`<div class="seg fseg" role="group" aria-label="סינון תיקים">${[["all","לביצוע",o.length-n],["done","הסתיימו",n]].map(([k,l,c])=>`<button type="button" data-fseg="${k}" aria-pressed="${stageF===k}">${l} (${c})</button>`).join("")}</div>`;
+  if(!isOffice()){const o=fPick(rows.filter(r=>inField(r))),n=k=>o.filter(r=>fSt(r)===k).length;if(!["done","comp"].includes(stageF))stageF="all";
+    $("pipe").innerHTML=`<div class="seg fseg" role="group" aria-label="סינון תיקים">${[["all","לביצוע",n("all")],["comp","נדרשת השלמה",n("comp")],["done","הסתיימו",n("done")]].map(([k,l,c])=>`<button type="button" data-fseg="${k}" aria-pressed="${stageF===k}">${l} (${c})</button>`).join("")}</div>`;
     $("bellN").hidden=true;$("bellBtn").hidden=true;return;}
   $("pipe").innerHTML=STAGES.map(s=>`<button class="pst" type="button" data-stage="${s.k}" style="--c:${s.c}" aria-pressed="${stageF===s.k}"><b>${cnt[s.k]}</b><span>${s.l}</span></button>`).join("")+(()=>{const n=allRows.filter(r=>r.removedAt).length;return n?`<button class="pst" type="button" data-rmlist style="--c:var(--g4)"><b>${n}</b><span>תיקים שהוסרו</span></button>`:"";})();
   const unread=bellOff()?0:notifs.filter(n=>nMine(n)&&!nRead(n)).length;
@@ -204,6 +204,8 @@ function renderAlerts(){
   const A=[];
   rows.filter(r=>r.contactReqAt&&!telHref(r.phone)).sort((a,b)=>b.contactReqAt-a.contactReqAt).forEach(r=>A.push({r,c:"var(--bad)",t:`${r.contactReqByName||"השטח"} מבקש פרטי קשר – ${r.name}`,s:`${r.address||""} · חסר מספר נייד של הלקוח · התבקש ${fmtD(r.contactReqAt)}${telFindNote(r)}`,b:`${W()?`${telFindBtn(r)}<input class="telin" id="tel_${esc(r.id)}" type="tel" dir="ltr" inputmode="tel" placeholder="05X-XXXXXXX" aria-label="מספר נייד של ${esc(r.name)}" value="${esc(telDraft[r.id]||"")}"><button class="btn sm primary" type="button" data-telsave="${esc(r.id)}">שמירת המספר</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   rows.filter(r=>r.meterAsk&&r.meterAsk.at&&!r.meterAsk.doneAt).sort((a,b)=>b.meterAsk.at-a.meterAsk.at).forEach(r=>{const m=r.meterAsk;A.push({r,c:"var(--bad)",t:`מונה שונה באתר – ${r.name}`,s:`באתר ${m.site} · בהזמנה ${m.order||r.meterNumber||"אין"} · ${m.byName||"השטח"} ${fmtD(m.at)}`,b:`${W()?`<button class="btn sm primary" type="button" data-meterfix="site" data-cid="${esc(r.id)}">המונה באתר נכון – לעדכן בתיק</button><button class="btn sm" type="button" data-meterfix="order" data-cid="${esc(r.id)}">המונה שבהזמנה נכון</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
+  rows.filter(r=>repAt(r)&&finState(r)==="wait").sort((a,b)=>b.finAsk.at-a.finAsk.at).forEach(r=>A.push({r,c:"var(--g3)",t:`בקשה לסיום בלי השלמה – ${r.name}`,s:`${r.finAsk.byName||"השטח"} ${fmtD(r.finAsk.at)}: "${r.finAsk.reason}" · חסר: ${compMissing(r).map(x=>x[0]).join(", ")}`,b:`${canFin()?`<button class="btn sm ok" type="button" data-finok="${esc(r.id)}">אישור הסיום</button><button class="btn sm danger" type="button" data-finno="${esc(r.id)}">לא, להשלים</button>`:'<span class="hint">האישור של אנה</span>'}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
+  rows.filter(r=>r.fieldDate&&!doneAt(r)&&["none","many"].includes(r.fieldDateBoard)&&!boardOf(r).some(i=>i.date===r.fieldDate)&&r.execDate===r.fieldDate).forEach(r=>A.push({r,c:"var(--g2)",t:`${r.fieldDateBy||"השטח"} נכנס ב-${fmtIso(r.fieldDate)} – ${r.name}`,s:r.fieldDateBoard==="many"?"יש כמה התקנות בלוח לתיק הזה, צריך לבחור לאיזו לרשום את התאריך":boardOf(r).length?"ההתקנה שבלוח כבר מסומנת כהסתיימה, ולכן התאריך לא נרשם בה":"ההזמנה עוד לא בלוח ההתקנות",b:`${W()?`<button class="btn sm primary" type="button" data-fileinst="${esc(r.id)}">${boardOf(r).length?"פתיחת ההתקנה":"שיבוץ בלוח"}</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   rows.filter(doneAt).sort((a,b)=>doneAt(b)-doneAt(a)).forEach(r=>{const p=priState(r);if(p.k==="ok")return;A.push({r,c:p.k==="none"||p.k==="err"?"var(--bad)":p.k==="wait"?"var(--g2)":"var(--ok)",t:`${p.t} – ${r.name}`,s:p.s,b:`${priBtn(r,p)}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>stage(r)==="ready"&&!isReady(r)).forEach(r=>{const m=readyMissing(r),ok=!m.length;
     A.push({r,c:ok?"var(--ok)":"var(--g3)",lamp:ok,t:ok?`מוכן להעברה לקבלן – ${r.name}${admNoPv(r)?" (מנהל: לקדם הצבה ללא PV)":r.manualOk?" (אישור ידני)":""}`:pvPending(r)?`נדרשת בחירת אישור PV – ${r.name}`:(isUpg(r)?`הזמנת שדרוג – ${r.name}`:`PV מאושר – ${r.name}`),s:ok?`${r.address||""} · כל השדות והחומרים בתיק. ההעברה לקבלן ידנית – רק אנה או נדב`:`${r.address||""} · חסר להעברה לקבלן: ${m.join(", ")}`,mid:(ok?whenBtns(r):"")+oldStepsHtml(r,W(),true),b:`${ok?`<button class="btn sm primary" type="button" data-send="${esc(r.id)}" ${W()?"":"disabled"}>העברה לקבלן</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
@@ -590,25 +592,25 @@ function renderQRes(){const box=$("qRes"),q=$("q").value.trim(),w=qWords();if(!w
 function goInbox(id){const i=inbox.find(x=>x.id===id);if(!i)return;if(i.dismissed){showMatch(id);return;}
   $("q").value="";$("qRes").hidden=true;panel="office";itab=i.assignedTo?"sent":"new";renderAll();
   const el=document.getElementById("ib_"+id);if(el){el.classList.add("hit");el.scrollIntoView({block:"center"});setTimeout(()=>el.classList.remove("hit"),4000);}}
-function renderList(){
+function renderList(){if(isOffice()&&stageF==="comp")stageF="all";
   const q=$("q").value.trim();
   const words=qWords();
   let vis=rows.filter(r=>!words.length||hasAll(hayClient(r),words));
   if(!isOffice()&&!words.length)vis=vis.filter(inField);
   if(isOffice()&&upF)vis=vis.filter(r=>isUpg(r)===(upF==="only"));
   if(isOffice()&&clsF!=="all")vis=vis.filter(r=>(clsOf(r).v||"none")===clsF);
-  if(words.length){}else if(!isOffice())vis=vis.filter(r=>!!doneAt(r)===(stageF==="done"));else if(stageF==="incomplete")vis=vis.filter(r=>stage(r)!=="pool"&&missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
+  if(words.length){}else if(!isOffice())vis=vis.filter(r=>fSt(r)===stageF);else if(stageF==="incomplete")vis=vis.filter(r=>stage(r)!=="pool"&&missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
   const ord={ready:0,approved:1,layout:2,scheduled:3,new:4,installed:5,done:6,pool:7};
   const wr=r=>r.installWhen==="now"?0:r.installWhen==="future"?2:1;
   if(!isOffice())vis.sort((a,b)=>wr(a)-wr(b)||String(a.execDate||"9999").localeCompare(String(b.execDate||"9999"))||(+b.order||0)-(+a.order||0));else
   vis.sort((a,b)=>(ord[stage(a)]-ord[stage(b)])||((+b.order||0)-(+a.order||0)));
-  $("listTitle").firstChild.textContent=(!isOffice()?(words.length?"תוצאות חיפוש ":stageF==="done"?"עבודות שהסתיימו ":"תיקים לביצוע "):stageF==="all"?"כל התיקים ":SC[stageF].l+" ");
-  $("listSum").textContent=(!isOffice()&&!words.length&&stageF!=="done"?fPick(vis):vis).length+" תיקים"+(isOffice()&&stageF!=="all"?" · לחיצה נוספת על השלב מבטלת את הסינון":"");
+  $("listTitle").firstChild.textContent=(!isOffice()?(words.length?"תוצאות חיפוש ":stageF==="done"?"עבודות שהסתיימו ":stageF==="comp"?"נדרשת השלמה ":"תיקים לביצוע "):stageF==="all"?"כל התיקים ":SC[stageF].l+" ");
+  $("listSum").textContent=(n=>n===1?"תיק אחד":n+" תיקים")((!isOffice()&&!words.length?fPick(vis):vis).length)+(isOffice()&&stageF!=="all"?" · לחיצה נוספת על השלב מבטלת את הסינון":"");
   {const cb=$("clsBar");if(cb){cb.hidden=!isOffice();$("xCliBtn").hidden=!isOffice();if(isOffice()){const base=rows.filter(r=>!words.length||hasAll(hayClient(r),words)),n=k=>base.filter(r=>(clsOf(r).v||"none")===k).length;
     cb.innerHTML=[["all","הכל",base.length],["ביתי","ביתי",n("ביתי")],["מסחרי","מסחרי",n("מסחרי")],["חקלאי","חקלאי",n("חקלאי")],["none","לא ידוע",n("none")]].map(([k,l,c])=>`<button type="button" data-cls="${k}" aria-pressed="${clsF===k}">${l} (${c})</button>`).join("")+upSeg(upF,"data-upsf",base,isUpg);}}}
-  {const all=isOffice()||words.length||stageF==="done"?null:vis;if(all)vis=fPick(vis);if(all)fBar(all,vis);else{$("fBar").hidden=true;$("fMapBox").hidden=true;}}
+  {const all=isOffice()||words.length?null:vis;if(all)vis=fPick(vis);if(all)fBar(all,vis);else{$("fBar").hidden=true;$("fMapBox").hidden=true;}}
   lastVis=vis;
-  if(!vis.length){$("list").innerHTML=`<div class="empty">${rows.length?"אין תיקים שמתאימים לסינון.":"עדיין אין תיקים."}</div>`;return;}
+  if(!vis.length){const fo=!isOffice()&&!words.length&&fOn();$("list").innerHTML=`<div class="empty">${fo&&FM.rad&&!myPos?(posBusy?"מאתר את המיקום שלך…":"הרדיוס נמדד מהמיקום שלך, והמיקום עוד לא אותר."):fo?"אין הזמנות שמתאימות לסינון."+(FM.rad?" אפשר להגדיל את הרדיוס.":""):!isOffice()&&stageF==="comp"?"אין הזמנות שמחכות להשלמה.":rows.length?"אין תיקים שמתאימים לסינון.":"עדיין אין תיקים."}${fo?`<div style="margin-top:10px">${FM.rad&&myPos?`<button class="btn sm" type="button" data-fkm="${Math.min(500,FM.km*2)}">להגדיל ל-${Math.min(500,FM.km*2)} ק״מ</button> `:""}${FM.rad&&!myPos&&!posBusy?'<button class="btn sm" type="button" data-fagain>לנסות שוב</button> ':""}<button class="btn sm primary" type="button" data-fclear>ניקוי הסינון</button></div>`:""}</div>`;return;}
   if(!isOffice()){$("list").innerHTML=vis.map(fieldCard).join("");return;}
   const LIM=listAll||words.length?vis.length:40,more=vis.length-LIM;
   $("list").innerHTML=vis.slice(0,LIM).map(r=>{
@@ -623,7 +625,7 @@ function renderList(){
         ${r.acKw?`<span class="tag"><i>AC:</i> ${esc(r.acKw)} קו"ט</span>`:""}
         ${r.inverter?`<span class="tag"><i>ממיר:</i> ${esc(r.inverter)}</span>`:""}
         ${L?`<span class="tag ${L.status==="approved"?"ok":""}">הצבה v${lays(r).length}${L.status==="approved"?" ✓":""}</span>`:""}
-        ${r.execDate?`<span class="tag ok">ביצוע ${fmtIso(r.execDate)}</span>`:""}
+        ${r.execDate?`<span class="tag ok">ביצוע ${fmtIso(r.execDate)}</span>`:""}${repAt(r)?`<span class="tag miss">השטח סיים, נדרשת השלמה: ${esc(compMissing(r).map(x=>x[0]).join(", "))}</span>`:""}
         ${isReady(r)?`<span class="tag ok">מוכן להעברה לקבלן</span>`:""}
         ${isOffice()&&(r.pvApproved||isUpg(r))&&!r.sentToContractorAt&&!isReady(r)&&!isAp(r)&&!begun(r)?`<span class="tag miss">חסר להעברה: ${esc(readyMissing(r).join(", "))}</span>`:""}
         ${r.sentToContractorAt?`<span class="tag ok">הועבר לקבלן ${fmtD(r.sentToContractorAt)}${r.contractor?" · "+esc(r.contractor):""}</span>`:""}
@@ -858,13 +860,17 @@ function posOf(r){const x=geoXY(r.roofGeo);if(x)return{...x,lvl:"pin"};const a=S
 function nafaOf(r){const k=townHit(r.address);if(k)return k[1];const p=posOf(r);if(!p)return"לא ידוע";const{lat,lng}=p;
   return lat<31.45?"נגב":lat<31.85?(lng>34.9?"ירושלים":"שפלה"):lat<32?(lng>34.85?"איילון":"דן"):lat<32.15?"דן":lat<32.45?"שרון":lat<32.72?(lng>35.05?"עמקים":"חיפה"):lng<35.1&&lat<32.9?"חיפה":"גליל וגולן";}
 const kmOf=(a,b)=>{const R=d=>d*Math.PI/180,x=Math.sin(R(b.lat-a.lat)/2)**2+Math.cos(R(a.lat))*Math.cos(R(b.lat))*Math.sin(R(b.lng-a.lng)/2)**2;return 12742*Math.asin(Math.sqrt(x));},kmT=v=>v<10?v.toFixed(1):String(Math.round(v));
-const gmapUrl=r=>{const x=geoXY(r.roofGeo),q=x?x.lat+","+x.lng:r.address;return q?"https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(q):"";};
+// סיכה על המקום, בלי מסלול. באייפון נפתחות המפות של אפל, ובשאר המכשירים גוגל
+const pinUrl=r=>{const x=geoXY(r.roofGeo),a=String(r.address||"").trim();if(!x&&!a)return"";
+  if(iPhone)return"https://maps.apple.com/?"+(x?`ll=${x.lat},${x.lng}&q=`+encodeURIComponent(a||"האתר"):"q="+encodeURIComponent(a));
+  return"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(x?x.lat+","+x.lng:a);};
+const pinName=()=>iPhone?"מפות":"גוגל מפות",pinApx=r=>{if(geoXY(r.roofGeo))return false;const p=posOf(r);return p?p.lvl==="town":!/\d/.test(r.address||"");};
 // העדפות התצוגה נשמרות במכשיר. ברירת המחדל לרדיוס: 30 ק"מ
 const FM=(()=>{try{return{map:false,naf:[],rad:false,km:30,...JSON.parse(localStorage.getItem("hz_fmap")||"{}")};}catch(_){return{map:false,naf:[],rad:false,km:30};}})();
 const fmKeep=()=>{try{localStorage.setItem("hz_fmap",JSON.stringify(FM));}catch(_){}};
 let myPos=null,posErr="",posBusy=false;
 function findMe(){if(posBusy)return;if(!navigator.geolocation){posErr="המכשיר לא מאפשר איתור מיקום";renderList();return;}posBusy=true;posErr="";
-  navigator.geolocation.getCurrentPosition(p=>{posBusy=false;myPos={lat:p.coords.latitude,lng:p.coords.longitude,at:now()};renderList();},e=>{posBusy=false;posErr=e.code===1?"אין הרשאה למיקום. לאשר מיקום לאתר בהגדרות הדפדפן ולנסות שוב":"המיקום לא אותר, נסו שוב";renderList();},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});}
+  navigator.geolocation.getCurrentPosition(p=>{posBusy=false;myPos={lat:p.coords.latitude,lng:p.coords.longitude,at:now()};renderList();renderPipe();},e=>{posBusy=false;posErr=e.code===1?"אין הרשאה למיקום. לאשר מיקום לאתר בהגדרות הדפדפן ולנסות שוב":"המיקום לא אותר, נסו שוב";renderList();},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});}
 // כתובת → נקודה, דרך OpenStreetMap (נשלחת הכתובת בלבד, בלי שם). בקשה אחת לשנייה, ונשמר בתיק כדי שלא יחפשו שוב
 let geoRun=false;const geoTried=new Set();
 async function geoAsk(q,town){const r=await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=il,ps&accept-language=he"+(town?"&featureType=settlement":"")+"&q="+encodeURIComponent(q),{referrerPolicy:"origin"});if(!r.ok)throw new Error("geo "+r.status);const j=await r.json();await new Promise(x=>setTimeout(x,1100));return j&&j[0]?{lat:+(+j[0].lat).toFixed(6),lng:+(+j[0].lon).toFixed(6)}:null;}
@@ -878,16 +884,19 @@ async function geoQueue(){if(geoRun||!db)return;geoRun=true;let n=0;
       if(++n%3===0)renderSoon("clients");}}
   catch(e){logErr(why(e),"geo");}finally{geoRun=false;if(n)renderSoon("clients");}}
 const fOpen=()=>rows.filter(r=>inField(r)&&!doneAt(r));
-function fPick(vis){ // סינון נפה ורדיוס. תיק שמיקומו לא ידוע נשאר ברשימה, בסוף, כדי שלא ייעלם
+const fOn=()=>FM.naf.length>0||FM.rad||fNoLoc;let fNoLoc=false; // fNoLoc: רק תיקים שמיקומם לא ידוע
+function fPick(vis){ // סינון נפה ורדיוס, למפה ולרשימה יחד. תיק שמיקומו לא ידוע לא נספר ברדיוס, ומוצג בכפתור נפרד
+  if(fNoLoc)return vis.filter(r=>!posOf(r));
   if(FM.naf.length)vis=vis.filter(r=>FM.naf.includes(nafaOf(r)));
-  if(FM.rad&&myPos)vis=vis.map(r=>{const p=posOf(r);return[r,p?kmOf(myPos,p):null];}).filter(x=>x[1]===null||x[1]<=FM.km).sort((a,b)=>(a[1]??1e9)-(b[1]??1e9)).map(x=>x[0]);
+  if(FM.rad)vis=myPos?vis.map(r=>{const p=posOf(r);return[r,p?kmOf(myPos,p):1e9];}).filter(x=>x[1]<=FM.km).sort((a,b)=>a[1]-b[1]).map(x=>x[0]):[];
   return vis;}
 function fBar(all,vis){const b=$("fBar"),on=!isOffice();b.hidden=!on;if(!on){$("fMapBox").hidden=true;return;}
   const f=document.activeElement;if(!(f&&f.id==="fKm")){const cnt={};all.forEach(r=>{const n=nafaOf(r);cnt[n]=(cnt[n]||0)+1;});const N=[...NAFA_ORDER,"לא ידוע"].filter(n=>cnt[n]||FM.naf.includes(n));
     b.innerHTML=`<div class="fbr"><span class="upseg" role="group" aria-label="תצוגה"><button type="button" data-fmap="0" aria-pressed="${!FM.map}">רשימה</button><button type="button" data-fmap="1" aria-pressed="${FM.map}">🗺 מפה</button></span>
-      <span class="frad"><button type="button" class="btn sm ${FM.rad?"blue":""}" data-frad aria-pressed="${FM.rad}">📍 סביבי</button><label>רדיוס <input id="fKm" type="number" inputmode="numeric" min="1" max="500" value="${FM.km}"> ק״מ</label></span></div>
+      <span class="frad"><button type="button" class="btn sm tgl" data-frad aria-pressed="${FM.rad}">📍 סביבי</button><label>רדיוס <input id="fKm" type="number" inputmode="numeric" min="1" max="500" value="${FM.km}"> ק״מ</label></span></div>
       ${N.length>1||FM.naf.length?`<div class="fbr upseg" role="group" aria-label="סינון לפי נפה"><button type="button" data-fnaf="" aria-pressed="${!FM.naf.length}">כל הנפות (${all.length})</button>${N.map(n=>`<button type="button" data-fnaf="${esc(n)}" aria-pressed="${FM.naf.includes(n)}">${esc(n)} (${cnt[n]||0})</button>`).join("")}</div>`:""}
-      <p class="hint" role="status">${FM.rad?posBusy?"מאתר את המיקום שלך…":posErr?esc(posErr):myPos?`${vis.filter(posOf).length} תיקים עד ${FM.km} ק״מ ממך, מהקרוב לרחוק`:"":""}${geoRun?" · מאתר כתובות…":""}</p>`;}
+      ${fOn()?`<div class="fst" role="status"><span>${FM.rad&&!myPos?posBusy?"מאתר את המיקום שלך…":esc(posErr||"המיקום לא אותר"):fNoLoc?`${vis.length} הזמנות בלי מיקום`:`מוצגות <b>${vis.length}</b> מתוך ${all.length}${FM.naf.length?" · נפת "+esc(FM.naf.join(", ")):""}${FM.rad?` · עד ${FM.km} ק״מ ממך`:""}`}</span><button type="button" class="btn sm" data-fclear>✕ ניקוי הסינון</button></div>`:""}
+      ${(()=>{const n=FM.rad&&!fNoLoc?all.filter(r=>!posOf(r)).length:0;return n?`<button type="button" class="fnl" data-fnoloc>${n===1?"הזמנה אחת":n+" הזמנות"} בלי מיקום ידוע – להצגה</button>`:"";})()}${geoRun?'<p class="hint">מאתר כתובות…</p>':""}`;}
   $("fMapBox").hidden=!FM.map;if(FM.map)drawMap(vis);
   if((FM.map||FM.rad)&&all.some(r=>r.address&&!posOf(r)&&!geoTried.has(r.id)))geoQueue();
   if(FM.rad&&!myPos&&!posBusy&&!posErr)findMe();}
@@ -900,24 +909,28 @@ async function drawMap(vis){let L;try{L=await leaf();}catch(_){$("fMapNote").tex
   while(left.length){let bi=0,bd=1e9;if(cur)left.forEach((x,i)=>{const d=kmOf(cur,x.p);if(d<bd){bd=d;bi=i;}});const n=left.splice(bi,1)[0];out.push({...n,leg:cur?bd:0});cur=n.p;}
   fStops=out;$("fMapNote").innerHTML=`${out.length} עצירות לפי סדר הקרבה${myPos?" מהמיקום שלך":""}${none?` · ${none} בלי מיקום ידוע`:""}`;$("fRoute").hidden=!out.length;
   const sig=JSON.stringify([out.map(x=>[x.r.id,x.p.lat,x.p.lng,x.p.lvl]),myPos&&[myPos.lat,myPos.lng],FM.rad&&FM.km]);if(sig===fSig)return;fSig=sig;fLy.clearLayers();const seen={},pts=[];
-  out.forEach((x,i)=>{const k=x.p.lat.toFixed(4)+","+x.p.lng.toFixed(4),q=seen[k]=(seen[k]||0)+1,an=(q-1)*Math.PI/3,of=q===1?0:.0009*Math.ceil((q-1)/6),ll=[x.p.lat+of*Math.cos(an),x.p.lng+of*Math.sin(an)],r=x.r,nav=wazeUrl(r),gm=gmapUrl(r),tel=telHref(r.phone);
-    L.marker(ll,{title:r.name||"",icon:L.divIcon({className:"",iconSize:[30,30],iconAnchor:[15,15],html:`<div class="mpin ${x.p.lvl==="pin"?"":"apx"} ${siteDone(r)||curLay(r)?"wk":""}">${i+1}</div>`})}).bindPopup(`<div class="mpop"><b>${i+1}. ${esc(r.name)}</b><span>${esc(r.address||"")}</span><span>נפת ${esc(nafaOf(r))}${myPos?" · "+kmT(kmOf(myPos,x.p))+" ק״מ ממך":""}${x.p.lvl==="pin"?" · מיקום מדויק":x.p.lvl==="street"?" · לפי הרחוב":" · משוער, לפי היישוב"}</span><div class="mbt"><button class="btn sm primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button><a class="btn sm" href="${esc(nav)}" target="_blank" rel="noopener">וויז</a><a class="btn sm" href="${esc(gm)}" target="_blank" rel="noopener">גוגל מפות</a>${tel?`<a class="btn sm" href="${tel}">חיוג</a>`:""}</div></div>`,{minWidth:210}).addTo(fLy);pts.push(ll);});
+  out.forEach((x,i)=>{const k=x.p.lat.toFixed(4)+","+x.p.lng.toFixed(4),q=seen[k]=(seen[k]||0)+1,an=(q-1)*Math.PI/3,of=q===1?0:.0009*Math.ceil((q-1)/6),ll=[x.p.lat+of*Math.cos(an),x.p.lng+of*Math.sin(an)],r=x.r,nav=wazeUrl(r),gm=pinUrl(r),tel=telHref(r.phone);
+    L.marker(ll,{title:r.name||"",icon:L.divIcon({className:"",iconSize:[30,30],iconAnchor:[15,15],html:`<div class="mpin ${x.p.lvl==="pin"?"":"apx"} ${siteDone(r)||curLay(r)?"wk":""}">${i+1}</div>`})}).bindPopup(`<div class="mpop"><b>${i+1}. ${esc(r.name)}</b><span>${esc(r.address||"")}</span><span>נפת ${esc(nafaOf(r))}${myPos?" · "+kmT(kmOf(myPos,x.p))+" ק״מ ממך":""}${x.p.lvl==="pin"?" · מיקום מדויק":x.p.lvl==="street"?" · לפי הרחוב":" · משוער, לפי היישוב"}</span><div class="mbt"><button class="btn sm primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button><a class="btn sm" href="${esc(nav)}" target="_blank" rel="noopener">וויז</a><a class="btn sm" href="${esc(gm)}" target="_blank" rel="noopener">${pinName()}</a>${tel?`<a class="btn sm" href="${tel}">חיוג</a>`:""}${waBtn(r,"sm")}</div></div>`,{minWidth:210}).addTo(fLy);pts.push(ll);});
   if(myPos){L.marker([myPos.lat,myPos.lng],{icon:L.divIcon({className:"",iconSize:[22,22],iconAnchor:[11,11],html:'<div class="mme"></div>'})}).bindPopup("המיקום שלי").addTo(fLy);if(FM.rad){const c=L.circle([myPos.lat,myPos.lng],{radius:FM.km*1000,color:"#1b3a8a",weight:1.5,fillOpacity:.05,interactive:false}).addTo(fLy);if(!pts.length){fM.fitBounds(c.getBounds());return;}}}
   const line=myPos?[[myPos.lat,myPos.lng],...pts]:pts;if(line.length>1)L.polyline(line,{color:"#f7941d",weight:4,opacity:.85,dashArray:"8 6",interactive:false}).addTo(fLy);
   if(line.length)fM.fitBounds(L.latLngBounds(line),{padding:[34,34],maxZoom:14});}
 // גוגל מקבלת עד 9 עצירות ביניים ויעד
 function routeUrl(){const S=fStops.slice(0,10).map(x=>{const g=geoXY(x.r.roofGeo);return g?g.lat+","+g.lng:x.p.lvl==="pin"?x.p.lat+","+x.p.lng:x.r.address;});if(!S.length)return"";const d=S.pop();return"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="+encodeURIComponent(d)+(S.length?"&waypoints="+encodeURIComponent(S.join("|")):"");}
 document.addEventListener("click",e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
+  if(g("[data-fclear]")){FM.naf=[];FM.rad=false;fNoLoc=false;posErr="";fmKeep();renderList();renderPipe();return;}
+  if(g("[data-fnoloc]")){fNoLoc=true;renderList();renderPipe();return;}
+  if(g("[data-fagain]")){posErr="";findMe();renderList();return;}
+  if((b=g("[data-fkm]"))){FM.km=+b.dataset.fkm;fmKeep();renderList();renderPipe();return;}
   if((b=g("[data-fmap]"))){FM.map=b.dataset.fmap==="1";fmKeep();if(FM.map&&!myPos)findMe();renderList();return;}
-  if(g("[data-frad]")){FM.rad=!FM.rad;posErr="";fmKeep();if(FM.rad)findMe();renderList();return;}
-  if((b=g("[data-fnaf]"))){const n=b.dataset.fnaf;FM.naf=!n?[]:FM.naf.includes(n)?FM.naf.filter(x=>x!==n):[...FM.naf,n];fmKeep();renderList();return;}
+  if(g("[data-frad]")){FM.rad=!FM.rad;fNoLoc=false;posErr="";fmKeep();if(FM.rad)findMe();renderList();renderPipe();return;}
+  if((b=g("[data-fnaf]"))){const n=b.dataset.fnaf;FM.naf=!n?[]:FM.naf.includes(n)?FM.naf.filter(x=>x!==n):[...FM.naf,n];fNoLoc=false;fmKeep();renderList();renderPipe();return;}
   if(g("[data-froute]")){const u=routeUrl();if(u)window.open(u,"_blank","noopener");if(fStops.length>10)toast("גוגל מקבלת עד 10 עצירות – נפתחו 10 הקרובות");return;}
   if((b=g("[data-pinat]"))){pinBox(b.dataset.pinat);return;}});
-document.addEventListener("change",e=>{if(e.target.id!=="fKm")return;const v=Math.min(500,Math.max(1,Math.round(+e.target.value||30)));FM.km=v;e.target.value=v;e.target.blur();FM.rad=true;fmKeep();if(!myPos)findMe();renderList();});
+document.addEventListener("change",e=>{if(e.target.id!=="fKm")return;const v=Math.min(500,Math.max(1,Math.round(+e.target.value||30)));FM.km=v;e.target.value=v;e.target.blur();FM.rad=true;fNoLoc=false;fmKeep();if(!myPos)findMe();renderList();renderPipe();});
 // נעיצת המיקום המדויק של האתר
 let pM=null;
 async function pinBox(id){const r=rows.find(x=>x.id===id);if(!r||!W())return;const x=geoXY(r.roofGeo),p=x||posOf(r);
-  mini(`<div class="shead"><h2>נעיצת המיקום המדויק</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p class="hint"><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""}<br>לגעת במפה או לגרור את הסיכה לגג. הניווט בוויז ובגוגל יוביל לנקודה הזאת.</p>
+  mini(`<div class="shead"><h2>נעיצת המיקום המדויק</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p class="hint"><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""}<br>לגעת במפה או לגרור את הסיכה לגג. וויז והמפות יובילו לנקודה הזאת.</p>
   <div id="pMap" class="fmap"></div><div class="linkrow"><button class="btn sm" type="button" id="pMe">📍 אני עומד באתר</button><span class="hint" id="pMsg" role="status">${x?"יש כבר נעיצה":p?"הסיכה במיקום משוער":"המיקום לא ידוע"}</span></div><div class="actions"><button class="btn sm" type="button" data-closemini>ביטול</button><button class="btn primary" type="button" id="pOk" disabled>שמירת המיקום</button></div>`,"#1b3a8a");
   let L;try{L=await leaf();}catch(_){$("pMsg").textContent="המפה לא נטענה, בדקו את החיבור";return;}if(!$("pMap"))return;if(pM){try{pM.remove();}catch(_){}}
   const c=p||myPos||{lat:31.6688,lng:34.5742};pM=L.map($("pMap")).setView([c.lat,c.lng],x?18:p?(p.lvl==="town"?14:17):10);tiles(L,pM);
@@ -944,7 +957,43 @@ document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.targe
 
 /* ---------- פאנל שטח: כרטיס עם 3 כפתורים, ומסך "ביצוע דיווח" אחד לפי סדר העבודה ---------- */
 const ICO={nav:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2 4 21l8-4 8 4z"/></svg>',tel:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.2.4 2.4.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.6.1.3 0 .7-.2 1z"/></svg>'};
+// שיחת וואטסאפ עם הלקוח, ריקה. מספר קווי – הכפתור אפור
+const mobOf=p=>{const m=String(p||"").replace(/[\s\-().]/g,"").match(/(?:\+?972|0)(5\d{8})(?!\d)/);return m?"972"+m[1]:"";};
+const WAI='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-4A8.3 8.3 0 1 1 8.500 19z"/><path d="M8.500 9.500c.4 3 3 5.500 6 6l1.300-1.600-2.300-1.200-.9.9a6 6 0 0 1-2.300-2.300l.9-.9-1.100-2.300z" fill="currentColor" stroke="none"/></svg>';
+function waBtn(r,sz){const m=mobOf(r.phone),c="btn wa"+(sz?" "+sz:""),l=(sz?"":WAI+" ")+(sz?"וואטסאפ":"פתיחת וואטסאפ");
+  return m?`<a class="${c}" href="${(matchMedia("(pointer:fine)").matches?"https://web.whatsapp.com/send?phone=":"https://wa.me/")+m}" target="_blank" rel="noopener">${l}</a>`
+    :telHref(r.phone)?`<button class="${c}" type="button" disabled title="מספר קווי, בלי וואטסאפ">${l}</button>`:`<button class="${c}" type="button" data-notelb="${esc(r.id)}">${l}</button>`;}
 const doneAt=r=>r.workDoneAt||0;
+/* דווח סיום וחסרים חומרים: "נדרשת השלמה". השרת (hz_full) מעביר ל"הסתיימו" רק הזמנה מלאה, או אחרי אישור של אנה */
+const repAt=r=>doneAt(r)?0:r.workRepAt||0;
+const fSt=r=>doneAt(r)?"done":repAt(r)?"comp":"all";
+function compMissing(r){const ef=r.entryForm||{},U=isUpg(r),c=curLay(r),rep=k=>(r.reportPhotos||[]).some(p=>p&&p.id&&p.item===k),m=[];
+  if(!siteDone(r))m.push(["טופס כניסה לאתר","st2"]);if(!efPhList(ef,"panelPhotos").length&&!rep("panel"))m.push(["תמונה של לוח החשמל","st2"]);
+  if(!U&&!efPhList(ef,"meterPhoto").length&&!rep("meter"))m.push(["תמונה של המונה","st2"]);if(!U&&needProd(r,ef)&&!efPhList(ef,"prodMeterPhoto").length)m.push(["תמונה של מיקום מונה הייצור","st2"]);
+  if(!c||!c.file||!c.file.id)m.push(["קובץ הצבה","st3"]);if(!c||c.status!=="approved")m.push(["אישור הלקוח להצבה","st3"]);return m;}
+const canFin=()=>W()&&(role==="manager"||/^אנה/.test(myNm||""));
+function finState(r){const a=r.finAsk;return!a?"":a.result==="no"?"no":a.result==="ok"?"ok":"wait";}
+// "בקשה לסיום בלי השלמה" (השטח) והתשובה של אנה (המשרד)
+document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
+  if((b=g("[data-finask]"))){const r=rows.find(x=>x.id===b.dataset.finask);if(!r||!W())return;
+    mini(`<div class="shead"><h2>בקשה לסיום בלי השלמה</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b><br><span class="hint">חסר: ${esc(compMissing(r).map(x=>x[0]).join(", "))}</span></p><label class="f">למה אי אפשר להשלים?<textarea id="finR" rows="3" maxlength="400" placeholder="למשל: הלקוח לא נמצא, אין גישה ללוח"></textarea></label><p class="hint" id="finM" role="alert"></p><button class="btn primary fwide" type="button" data-finsend="${esc(r.id)}">שליחה לאנה</button>`,"#f08a00");return;}
+  if((b=g("[data-finsend]"))){const id=b.dataset.finsend,r=rows.find(x=>x.id===id),t=$("finR").value.trim();if(!r)return;if(t.length<2){$("finM").textContent="לכתוב סיבה קצרה";$("finR").focus();return;}b.disabled=true;
+    if(await patch(id,{finAsk:{reason:t,at:now(),byName:myNm}})){await notify("fin_"+id+"_"+now(),{type:"finAsk",to:"anna",clientId:id,text:`בקשה לסיום בלי השלמה – ${r.name||""}: ${t}`.slice(0,290)});await HZ.pull().catch(()=>{});closeMini();say2("הבקשה נשלחה לאנה");if(openId===id)renderFile();}else b.disabled=false;return;}
+  if((b=g("[data-finok]"))&&canFin()){const id=b.dataset.finok,r=rows.find(x=>x.id===id);if(!r||!r.finAsk)return;b.disabled=true;if(await patch(id,{finAsk:{...r.finAsk,result:"ok"}})){await HZ.pull().catch(()=>{});say2("הסיום אושר, וההזמנה עברה להסתיימו");}else b.disabled=false;return;}
+  if((b=g("[data-finno]"))&&canFin()){const r=rows.find(x=>x.id===b.dataset.finno);if(!r)return;
+    mini(`<div class="shead"><h2>הסיום לא מאושר</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b></p><label class="f">הערה לשטח: מה צריך להשלים<textarea id="finN" rows="3" maxlength="400"></textarea></label><button class="btn primary fwide" type="button" data-finnosend="${esc(r.id)}">שליחה לשטח</button>`,"var(--bad)");return;}
+  if((b=g("[data-finnosend]"))&&canFin()){const id=b.dataset.finnosend,r=rows.find(x=>x.id===id);if(!r||!r.finAsk)return;b.disabled=true;if(await patch(id,{finAsk:{...r.finAsk,result:"no",note:$("finN").value.trim()}})){await HZ.pull().catch(()=>{});closeMini();say2("ההערה נשלחה לשטח");}else b.disabled=false;return;}
+  // "מתי נכנסים?"
+  if((b=g("[data-enter]"))){const r=rows.find(x=>x.id===b.dataset.enter);if(!r||!W())return;const D=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d);};
+    mini(`<div class="shead"><h2>מתי נכנסים?</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b>${r.address?" · "+esc(r.address):""}</p><div class="linkrow">${[["היום",0],["מחר",1],["מחרתיים",2]].map(([l,n])=>`<button class="btn sm" type="button" data-entd="${D(n)}">${l}</button>`).join("")}</div><label class="f">תאריך הכניסה<input type="date" id="entD" min="${D(0)}" value="${esc(r.execDate>=D(0)?r.execDate:"")}"></label><p class="hint" id="entM" role="alert">התאריך יתעדכן בלוח ההתקנות, ואנה תקבל התראה.</p><button class="btn primary fwide" type="button" data-entsave="${esc(r.id)}">שמירת המועד</button>`,"var(--g2)");return;}
+  if((b=g("[data-entd]"))){$("entD").value=b.dataset.entd;return;}
+  if((b=g("[data-entsave]"))){const id=b.dataset.entsave,r=rows.find(x=>x.id===id),v=$("entD").value;if(!r)return;if(!parseIso(v)||v<iso(new Date())){$("entM").textContent="לבחור תאריך, מהיום והלאה";$("entM").style.color="var(--bad)";return;}b.disabled=true;
+    let ok;if(officeRole()){const L=boardOf(r).filter(i=>i.status!=="done");ok=await patch(id,{fieldDate:v,fieldDateAt:now(),fieldDateBy:myNm,execDate:v,fieldDateBoard:L.length===1?"ok":L.length?"many":"none"});
+      if(ok&&L.length===1&&L[0].date!==v)try{await HZ.batch([{op:"update",path:"installs/"+L[0].id,data:{date:v,month:v.slice(0,7),updatedAt:now(),updatedBy:me.id}},{op:"append",path:"installs/"+L[0].id,data:{log:[{at:now(),by:myNm,text:"מועד הכניסה נקבע מפאנל השטח: "+fmtIso(v)}]}}]);}catch(er){logErr(why(er),"enter date");toast("התאריך נשמר בתיק, אבל לא בלוח. נסו שוב");}}
+    else ok=await patch(id,{fieldDate:v});
+    if(ok){await notify("ent_"+id+"_"+now(),{type:"enter",to:"anna",clientId:id,text:`${myNm||"השטח"} נכנס להתקנה ב-${fmtIso(v)} – ${r.name||""}`});await HZ.pull().catch(()=>{});closeMini();say2("המועד נשמר, והמשרד עודכן");if(openId===id)renderFile();}else b.disabled=false;return;}
+  if((b=g("[data-jumpst]"))){const x=$(b.dataset.jumpst);if(x)x.scrollIntoView({behavior:"smooth",block:"start"});}});
+const enterBtn=r=>W()&&fSt(r)==="all"?`<button class="btn" type="button" data-enter="${esc(r.id)}">📅 ${r.execDate?"כניסה ב-"+fmtIso(r.execDate):"מתי נכנסים?"}</button>`:"";
 const FD={};                                   // what this phone typed and the server may not have returned yet
 const fdOf=id=>FD[id]||(FD[id]={ef:{},pre:{},photos:[]});
 const efNow=r=>({...(r.entryForm||{}),...fdOf(r.id).ef});
@@ -968,8 +1017,7 @@ function chkPhotos(r,k){const ef=efNow(r),rep=(r.reportPhotos||[]).filter(p=>p&&
   return k==="panel"?[...efPhList(ef,"panelPhotos"),...rep]:k==="meter"?[...efPhList(ef,"meterPhoto"),...rep]:k==="prod"?efPhList(ef,"prodMeterPhoto"):rep;}
 function siteMissing(r){const P=preNow(r),ef=efNow(r),m=[],U=isUpg(r),left=CHECK.filter(([k])=>!(P.items||{})[k]).length;
   if(left)m.push(left===1?"בדיקה אחת שלא סומנה":left+" בדיקות שלא סומנו");
-  if(!chkPhotos(r,"panel").length)m.push("תמונה של לוח החשמל");
-  if(!U){if(!chkPhotos(r,"meter").length)m.push(ef.siteMeter?"תמונה של המונה":"מונה באתר: מספר או תמונה");if(!ef.prodMeter&&r.hasProdMeter==null)m.push("האם יש מונה ייצור");if(needProd(r,ef)&&!chkPhotos(r,"prod").length)m.push("תמונה של מיקום מונה הייצור");}
+  if(!U){if(!ef.siteMeter&&!chkPhotos(r,"meter").length)m.push("מונה באתר: מספר או תמונה");if(!ef.prodMeter&&r.hasProdMeter==null)m.push("האם יש מונה ייצור");}
   return m;}
 const siteDone=r=>!!((r.entryForm||{}).submittedAt&&(r.preRoof||{}).at);
 const layState=l=>!l?["אין הצבה","var(--g1)"]:l.status==="approved"?["אושרה ע״י הלקוח","var(--ok)"]:["טרם אושרה","var(--g3)"];
@@ -985,15 +1033,16 @@ function pvBlock(r){if(isUpg(r)&&!r.pvFile)return"";const c=(r.pvCandidates||[])
   if(c.length>1&&!r.pvChoiceAt)return `<p class="note" style="margin:10px 0 0"><b>${c.length} אישורי PV לתיק.</b> המשרד עוד לא בחר איזה מהם קובע.</p>${c.map(x=>`<div class="linkrow">${fileLink(x.file,"PV "+(x.ref||""))}</div>`).join("")}`;
   return `<div class="linkrow">${r.pvFile?fileLink(r.pvFile,"אישור PV"):`<span class="tag">${r.pvApproved?"PV אושר, הקובץ עוד לא צורף":"אין עדיין אישור PV"}</span>`}</div>`;}
 function fieldCard(r){
-  const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),L=curLay(r),c=d?"var(--ok)":siteDone(r)||L?"var(--g2)":"var(--sun)";
-  const noTel=!tel&&!d;
-  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)} ${clsBadge(r)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
+  const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),p=repAt(r),fs=finState(r),L=curLay(r),c=d?"var(--ok)":p?"var(--g3)":siteDone(r)||L?"var(--g2)":"var(--sun)";
+  const noTel=!tel&&!d&&!p;
+  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)} ${clsBadge(r)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:p?`<span class="chip" style="--c:${c}">${fs==="wait"?"ממתין לאנה":"נדרשת השלמה"}</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
     ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}${FD[r.id]&&FD[r.id].pending?`<p class="hint" style="margin:0;color:var(--bad)">⏳ סימונים שמורים בטלפון ממתינים לקליטה</p>`:""}
+    ${p?`<div class="cmis"><b>חסר:</b> ${esc(compMissing(r).map(x=>x[0]).join(", ")||"הכול הושלם, ממתין לעדכון")}${fs==="no"?`<br><b>אנה:</b> ${esc(r.finAsk.note||"הסיום לא אושר, צריך להשלים")}`:fs==="wait"?`<br><b>הבקשה שלך:</b> ${esc(r.finAsk.reason)}`:""}</div>`:""}
     ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}${!d&&FM.rad&&myPos?`<span class="tag">${posOf(r)?kmT(kmOf(myPos,posOf(r)))+" ק״מ ממך":"מיקום לא ידוע"}</span>`:""}</div>`:""}
-    <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
-    <div class="f3"><button class="btn primary" type="button" data-open="${esc(r.id)}">ביצוע דיווח</button>
+    <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d||p]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
+    <div class="f2 fc2"><button class="btn primary" type="button" data-open="${esc(r.id)}">${p?"השלמת החסר":"ביצוע דיווח"}</button>
       ${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:`<button class="btn" type="button" disabled>${ICO.nav} אין כתובת</button>`}
-      ${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:`<button class="btn" type="button" ${d?"disabled":`data-notelb="${esc(r.id)}"`}>${ICO.tel} אין מספר</button>`}</div></article>`;
+      ${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:`<button class="btn" type="button" ${d?"disabled":`data-notelb="${esc(r.id)}"`}>${ICO.tel} אין מספר</button>`}${waBtn(r)}${p&&W()&&fs!=="wait"?`<button class="btn full" type="button" data-finask="${esc(r.id)}">בקשה לסיום בלי השלמה</button>`:enterBtn(r)?enterBtn(r).replace('class="btn"','class="btn full"'):""}</div></article>`;
 }
 // כתובת שנפתחת בוויז, ואיש קשר + מספר שנפתחים בחייגן – מתחת לשם הלקוח
 function contactLines(r,nav,tel){const who=r.contactName||r.name||"";
@@ -1026,7 +1075,7 @@ function renderField(r){
   ${step(1,"פרטי הלקוח","","",`${r.fieldNote?`<p class="note" style="white-space:pre-wrap"><b>הערה מהמשרד:</b> ${esc(r.fieldNote)}</p>`:""}
     <dl class="fdl">${row("כתובת",r.address)}${row("איש קשר",r.contactName&&r.contactName!==r.name?r.contactName:"")}${row("טלפון",r.phone)}${row("מיקום הגג",r.roofLocation)}${row("סוג גג",r.roof)}${row("סוג הזמנה",U?"שדרוג":"התקנה חדשה")}${row("הספק AC",r.acKw&&r.acKw+" קו״ט")}${row("הספק DC",r.dcKw&&r.dcKw+" קו״ט")}${row("ממיר",r.inverter)}${row("אגירה",r.storageKw)}${row("גודל חיבור",r.connection)}${row("מונה שבהזמנה",r.meterNumber)}${row("מונה ייצור",r.hasProdMeter===true?"נדרש":r.hasProdMeter===false?"לא נדרש":"")}${row("מס׳ PV",r.pvRef)}${row("תאריך ביצוע",fmtIso(r.execDate))}</dl>
     ${r.meterVerify?'<p class="hint" style="color:var(--bad)">מספר המונה נרשם מכתב יד – לאמת באתר.</p>':""}
-    <div class="f2">${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} וויז</a><a class="btn" href="${esc(gmapUrl(r))}" target="_blank" rel="noopener">${ICO.nav} גוגל מפות</a>`:""}${w?`<button class="btn" type="button" data-pinat="${esc(r.id)}">📍 ${geoXY(r.roofGeo)?"עדכון המיקום המדויק":"נעיצת מיקום מדויק"}</button>`:""}${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:""}</div>${geoXY(r.roofGeo)?'<p class="hint" style="margin:6px 0 0;color:var(--ok)">✓ ננעץ מיקום מדויק, והניווט מוביל אליו</p>':""}
+    <div class="f2">${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} וויז</a><a class="btn" href="${esc(pinUrl(r))}" target="_blank" rel="noopener">📌 ${pinName()}${pinApx(r)?'<small>מיקום משוער</small>':""}</a>`:""}${w?`<button class="btn" type="button" data-pinat="${esc(r.id)}">📍 ${geoXY(r.roofGeo)?"עדכון המיקום המדויק":"נעיצת מיקום מדויק"}</button>`:""}${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:""}${waBtn(r)}${enterBtn(r)}</div>${geoXY(r.roofGeo)?'<p class="hint" style="margin:6px 0 0;color:var(--ok)">✓ ננעץ מיקום מדויק, והניווט מוביל אליו</p>':""}
     ${(r.roofPhotos||[]).some(p=>p&&p.id)?`<p class="hint" style="margin:10px 0 4px">תמונות הגג</p><div class="efph">${thumbs(r.roofPhotos.filter(p=>p&&p.id))}</div>`:""}
     ${pvBlock(r)}${merkazBlock(r)}<div class="linkrow">${fileLink(r.measureFile,"מדידה")}</div>`,"st1")}
   ${step(2,"טופס כניסה לאתר",sd?"הוגש "+fmtD(r.entryForm.submittedAt):"לא הוגש",sd?"var(--ok)":"var(--g3)",`
@@ -1037,7 +1086,7 @@ function renderField(r){
       <label class="f full">תקשורת באתר<input data-fef="comm" value="${esc(ef.comm||"")}" placeholder="למשל: אינטרנט ליד הלוח, נדרש ראוטר" ${ro}></label>
       <label class="f full">ממצאים והערות<textarea data-fpre="notes" placeholder="למשל: רטיבות בתקרה בחדר השינה, לוח ללא פחת" ${ro}>${esc(P.notes||"")}</textarea></label></div>
     ${!U&&needProd(r,ef)?`<p class="hint" style="margin:10px 0 4px">מיקום מונה הייצור</p><div class="efph">${thumbs(chkPhotos(r,"prod"))}${cam("prod","מונה ייצור")}</div>`:""}
-    ${w?`<button class="btn blue fwide" type="button" data-fsite>${sd?"עדכון הטופס":"הגשת הטופס"}</button><p class="hint" id="fSiteMsg" role="status">הסימונים והתמונות נשמרים מיד. ההגשה מסמנת שהבדיקה הושלמה.</p>`:""}
+    ${w?`<button class="btn blue fwide" type="button" data-fsite>${sd?"עדכון הטופס":"הגשת הטופס"}</button><p class="hint" id="fSiteMsg" role="status">הסימונים נשמרים מיד, ואפשר להגיש גם בלי תמונות. ההגשה מסמנת שהבדיקה הושלמה.</p>`:""}
     ${conMine(r)||conFile(r)?`<div class="conf"><b>אישור קונסטרוקטור</b> <span class="hint">אופציונלי – להזמנה זו בלבד</span>${conFile(r)?`<div class="linkrow">${fileLink(conFile(r),"אישור קונסטרוקטור")}<span class="hint">${esc(r.entryForm.constructorBy||"")}</span></div>`:""}${w&&conMine(r)?`<button class="btn fwide" type="button" ${CON_ENABLED?"data-fcon":"disabled aria-disabled=\"true\""}>📄 ${conFile(r)?"הפקה מחדש של אישור הקונסטרוקטור":"צירוף אישור קונסטרוקטור להזמנה זו בלבד"}</button>${CON_ENABLED?"":'<span class="hint">האפשרות עוד לא פעילה – תופעל בהמשך</span>'}`:""}</div>`:""}`,"st2")}
   ${step(3,"הצבה",L.length?`גרסה ${L.length} · ${layState(cur)[0]}`:"לא הועלתה",layState(cur)[1],`
     ${cur?`<div class="lay cur"><dl class="fdl">${row("סוג פאנל",cur.panelType)}${row("מספר פאנלים",cur.panels)}${row("הספק",cur.kw&&cur.kw+" קו״ט")}${row("ממיר",cur.inverter)}${row("הערה",cur.note)}${row("אושרה",cur.status==="approved"?fmtD(cur.approvedAt)+(cur.approvedBy?" · "+cur.approvedBy:""):"")}</dl>${cur.file?fileLink(cur.file,"קובץ הצבה"):'<span class="hint">לא צורף קובץ</span>'}</div>
@@ -1049,7 +1098,8 @@ function renderField(r){
       <div class="linkrow"><button class="btn" type="button" data-flfile>📎 צירוף קובץ הצבה</button><span class="hint" id="flFileL">${fLayFile?esc(fLayFile.name):"PDF, תמונה או שרטוט"}</span></div>
       <button class="btn blue fwide" type="button" data-flsave>${cur?"שמירת ההצבה המעודכנת":"שמירת ההצבה"}</button><p class="hint" id="flMsg" role="alert"></p>`:""}
     ${L.length>1?`<details class="hist"><summary>גרסאות קודמות (${L.length-1})</summary>${L.slice(0,-1).map((l,i)=>`<div class="linkrow"><b>גרסה ${i+1}</b>${l.panels?`<span class="tag">${esc(l.panels)} פאנלים</span>`:""}${l.file?fileLink(l.file,"קובץ"):""}</div>`).reverse().join("")}</details>`:""}`,"st3")}
-  ${step(4,"סיום עבודה",d?"דווח "+fmtD(d):"",d?"var(--ok)":"",d?`<p style="margin:0 0 8px"><b>העבודה דווחה כהושלמה והתיק חזר למשרד.</b><br>אפשר לעדכן ולהשלים כאן. התיק נשאר ברשימה שלך, בלשונית "הסתיימו".</p>${w?'<button class="btn sm" type="button" data-fundo>ביטול הדיווח</button>':""}`
+  ${step(4,"סיום עבודה",d?"דווח "+fmtD(d):repAt(r)?"נדרשת השלמה":"",d?"var(--ok)":repAt(r)?"var(--g3)":"",repAt(r)?`<p style="margin:0 0 6px"><b>הסיום דווח ב-${fmtD(repAt(r))}, וההזמנה בלשונית "נדרשת השלמה".</b> כשהכול יושלם היא תעבור לבד ל"הסתיימו".</p><div class="cmis"><b>נשאר להשלים:</b>${compMissing(r).map(([l,s])=>`<button type="button" class="cmb" data-jumpst="${s}">${l} ←</button>`).join("")}</div>${finState(r)==="wait"?`<p class="hint">הבקשה לסיום בלי השלמה נשלחה לאנה ב-${fmtD(r.finAsk.at)}: "${esc(r.finAsk.reason)}". ממתין לתשובה.</p>`:finState(r)==="no"?`<p class="note"><b>אנה לא אישרה:</b> ${esc(r.finAsk.note||"צריך להשלים את החסר")}</p>`:""}${w?`${finState(r)!=="wait"?`<button class="btn wait fwide" type="button" data-finask="${esc(r.id)}">בקשה לסיום בלי השלמה</button>`:""}<button class="btn sm" type="button" data-fundo style="margin-top:8px">ביטול הדיווח</button>`:""}`
+     :d?`<p style="margin:0 0 8px"><b>העבודה דווחה כהושלמה והתיק חזר למשרד.</b><br>אפשר לעדכן ולהשלים כאן. התיק נשאר ברשימה שלך, בלשונית "הסתיימו".</p>${w?'<button class="btn sm" type="button" data-fundo>ביטול הדיווח</button>':""}`
      :w?`<button class="btn ok fwide" type="button" data-fdone>דיווח סיום עבודה</button><div id="fDoneBox" role="status"></div>`:'<p class="hint">עוד לא דווח סיום.</p>',"st4")}`;
 }
 let fLayFile=null,fLay={};
@@ -1094,11 +1144,11 @@ document.addEventListener("click",async e=>{
   if((b=q("[data-fst]"))){const L=lays(r).slice(),n=L.length,ap=b.dataset.fst==="approved";if(!n||(L[n-1].status==="approved")===ap)return;
     L[n-1]={...L[n-1],status:b.dataset.fst,approvedAt:ap?now():null,approvedBy:ap?"דווח ע״י "+myNm:""};
     if(await patch(id,{layouts:L})){if(ap)await notify("lay_"+id+"_v"+n+"_"+now(),{type:"layoutApproved",to:"amit",clientId:id,text:`הצבה גרסה ${n} אושרה ע״י הלקוח: ${r.name} · ${r.address||""}${L[n-1].panels?" · "+L[n-1].panels+" פאנלים":""}${L[n-1].kw?" · "+L[n-1].kw+" קו״ט":""}`});await HZ.pull().catch(()=>{});renderFile();}return;}
-  if((b=q("[data-fdone]"))){const m=[...(siteDone(r)?[]:["טופס כניסה לאתר לא הוגש"]),...(!curLay(r)?["לא הועלתה הצבה"]:curLay(r).status!=="approved"?["ההצבה טרם אושרה ע״י הלקוח"]:[])];
-    $("fDoneBox").innerHTML=m.length?`<p style="color:var(--bad);margin:10px 0 6px"><b>שימו לב:</b> ${esc(m.join(", "))}.</p><button class="btn danger fwide" type="button" data-fdoneyes>לדווח סיום בכל זאת</button>`:`<p style="margin:10px 0 6px">לדווח שהעבודה אצל ${esc(r.name)} הסתיימה ולהחזיר את התיק למשרד?</p><button class="btn ok fwide" type="button" data-fdoneyes>כן, העבודה הסתיימה</button>`;return;}
-  if((b=q("[data-fdoneyes]"))){b.disabled=true;const up={workDoneAt:now(),workDoneByName:myNm};if(siteDone(r))Object.assign(up,submitData(r));
-    if(await patch(id,up)){delete FD[id];fdSave();await notify("done_"+id+"_"+now(),{type:"workDone",to:"anna",clientId:id,text:"תיק לקוח חזר – "+(r.name||"")+". העבודה הסתיימה"});await HZ.pull().catch(()=>{});renderFile();}else b.disabled=false;return;}
-  if(q("[data-fundo]")){if(await patch(id,{workDoneAt:null,workDoneByName:null})){await HZ.pull().catch(()=>{});renderFile();}return;}
+  if((b=q("[data-fdone]"))){const m=compMissing(r).map(x=>x[0]);
+    $("fDoneBox").innerHTML=`<p style="margin:10px 0 6px">לדווח שהעבודה אצל ${esc(r.name)} הסתיימה?</p>${m.length?`<div class="cmis"><b>ההזמנה תעבור ל"נדרשת השלמה".</b> חסר: ${esc(m.join(", "))}. אפשר להשלים אחר כך.</div>`:""}<button class="btn ok fwide" type="button" data-fdoneyes>כן, העבודה הסתיימה</button>`;return;}
+  if((b=q("[data-fdoneyes]"))){b.disabled=true;const full=!compMissing(r).length,up=full?{workDoneAt:now(),workDoneByName:myNm}:{workRepAt:now(),...(officeRole()?{workRepByName:myNm}:{})};if(siteDone(r))Object.assign(up,submitData(r));
+    if(await patch(id,up)){delete FD[id];fdSave();await HZ.pull().catch(()=>{});const q2=rows.find(x=>x.id===id)||r;if(doneAt(q2))await notify("done_"+id+"_"+now(),{type:"workDone",to:"anna",clientId:id,text:"תיק לקוח חזר – "+(r.name||"")+". העבודה הסתיימה"});else say2("הסיום דווח. ההזמנה בלשונית \"נדרשת השלמה\"");renderFile();}else b.disabled=false;return;}
+  if(q("[data-fundo]")){if(await patch(id,{workDoneAt:null,workDoneByName:null,workRepAt:null,...(officeRole()?{workRepByName:null,finAsk:null}:{})})){await HZ.pull().catch(()=>{});renderFile();}return;}
 });
 
 /* ---------- משרד: תיק חזר → עדכן פריוריטי ---------- */
@@ -1586,23 +1636,42 @@ const iPhone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==
 // Android and computer: the browser hands over its install question, and the button uses it. iPhone has no such question
 let instAsk=null;const reDev=()=>{for(const b of["devBox","devOffer"])if($(b))renderDevice(b);};
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();instAsk=e;reDev();});addEventListener("appinstalled",()=>{instAsk=null;reDev();});
+// מצב אמיתי: אישור במכשיר, מנוי, ורישום שנשמר בשרת
+let PST="";const PTX={on:"התראות פעילות",off:"התראות כבויות",err:"התראות כבויות",denied:"התראות חסומות",install:"התראות כבויות",no:"אין התראות בדפדפן הזה"};
+async function pushState(){PST=iPhone&&!standalone?"install":await HZ.push.state();drawPush();return PST;}
+function drawPush(){const b=$("pushBtn");if(!b)return;b.hidden=!PST||!role;b.setAttribute("aria-pressed",PST==="on");b.textContent="🔔 "+(PTX[PST]||"");const r=$("instRow");if(r)r.hidden=standalone||!role;}
+const pushWhy=()=>({denied:iPhone?"ההתראות חסומות. באייפון: הגדרות ← עדכונים ← RayOps ← לאפשר עדכונים":"ההתראות חסומות. בהגדרות הדפדפן לאתר הזה יש לאפשר התראות ולנסות שוב",install:"באייפון ההתראות עובדות רק מהאייקון שבמסך הבית. קודם להתקין, ואז לפתוח משם",err:"הרישום לא נשמר בשרת. בדקו את החיבור ולחצו שוב",no:"הדפדפן הזה לא תומך בהתראות"+(iPhone?". צריך אייפון עם מערכת 16.4 ומעלה":"")})[PST]||"";
+const tgl=(on,at,can)=>`<button class="btn sm tgl" type="button" ${at} aria-pressed="${!!on}" ${can===false?"disabled":""}>${on?"פעיל":"כבוי"}</button>`;
 async function renderDevice(box){
-  const [bo,ps]=await Promise.all([HZ.bio.ok(),HZ.push.current().catch(()=>null)]);if(!$(box))return;
-  const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOk=HZ.push.ok(),pOn=!!(ps&&Notification.permission==="granted"),who=officeRole()?"כשקבלן מחזיר תיק או מבקש פרטי קשר":"כשנכנסת עבודה חדשה או שיש בה שינוי";
-  const row=(t,h,k,on,can)=>`<div class="devrow"><div class="t"><b>${t}</b><span class="hint">${h}</span></div>${can?`<button class="btn sm ${on?"":"ok"}" type="button" data-dev="${k}" data-on="${on?1:""}" data-box="${box}">${on?"כיבוי":k==="install"?"התקנה":"הפעלה"}</button>`:""}</div>`;
-  $(box).innerHTML=(standalone?"":row("התקנה כאפליקציה",instAsk?"סמל במסך הבית, נפתחת במסך מלא":iPhone?"בספארי: שיתוף ← הוספה למסך הבית, ולפתוח משם":"בתפריט הדפדפן (⋮): התקנת האפליקציה / הוספה למסך הבית","install",false,!!instAsk))+row("התראות במכשיר הזה",pOn?"פועלות – "+who:pOk?(Notification.permission==="denied"?"חסומות בהגדרות הדפדפן. יש לאפשר התראות לאתר הזה ולנסות שוב":"הודעה קופצת "+who):iPhone&&!standalone?"באייפון צריך קודם להוסיף את האפליקציה למסך הבית: שיתוף ← הוספה למסך הבית, ולפתוח אותה משם":"הדפדפן הזה לא תומך בהתראות","push",pOn,pOk&&Notification.permission!=="denied")
-    +(pOn?`<button class="btn sm" type="button" data-devtest style="margin-top:6px">שליחת התראת ניסיון</button>`:"")
+  const [bo]=await Promise.all([HZ.bio.ok(),pushState()]);if(!$(box))return;
+  const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOn=PST==="on",who=officeRole()?"כשקבלן מחזיר תיק או מבקש פרטי קשר":"כשנכנסת עבודה חדשה או שיש בה שינוי";
+  const row=(t,h,k,on,can)=>`<div class="devrow"><div class="t"><b>${t}</b><span class="hint">${h}</span></div>${tgl(on,`data-dev="${k}" data-on="${on?1:""}" data-box="${box}"`,can)}</div>`;
+  $(box).innerHTML=(standalone?"":`<div class="devrow"><div class="t"><b>התקנה בטלפון</b><span class="hint">סמל במסך הבית, נפתחת במסך מלא</span></div><button class="btn sm primary" type="button" data-inst-how>איך מתקינים?</button></div>`)+row("התראות במכשיר הזה",pOn?"פועלות – "+who:pushWhy()||"הודעה קופצת "+who,"push",pOn,PST!=="no"&&PST!=="install"&&PST!=="denied")
+    +(pOn?`<button class="btn sm" type="button" data-devtest style="margin-top:6px">שלח לי התראת בדיקה</button>`:"")
     +row("כניסה עם טביעת אצבע או זיהוי פנים",bOn?"פועלת במכשיר הזה":bo?"במקום להקליד סיסמה בכל כניסה, במכשיר הזה בלבד":"במכשיר הזה לא מוגדר אמצעי זיהוי ביומטרי","bio",bOn,bo||bOn)+(bOn?`<button class="btn sm" type="button" id="acLock" style="margin-top:6px">נעילת האפליקציה עכשיו</button>`:"")+`<p class="hint" data-devmsg role="status"></p>`;
 }
+// הוראות התקנה: המכשיר שממנו נכנסו ראשון ופתוח
+const SI={share:'<path d="M12 15V3M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>',plus:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/>',app:'<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="12" r="3.500"/>',bell:'<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>',web:'<circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>',dots:'<circle cx="12" cy="5" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="12" cy="19" r="1.500"/>',dl:'<path d="M12 4v11M8 11l4 4 4-4M5 20h14"/>'};
+const sic=k=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SI[k]}</svg>`;
+function installHtml(){const and=/Android/.test(navigator.userAgent),ol=S=>`<ol class="ins">${S.map(([i,t])=>`<li><i>${sic(i)}</i><span>${t}</span></li>`).join("")}</ol>`,
+  I=["אייפון",ol([["web","לפתוח את הקישור הזה ב<b>ספארי</b>"],["share","ללחוץ על כפתור <b>השיתוף</b>, הריבוע עם החץ למעלה"],["plus","לגלול ולבחור <b>הוספה למסך הבית</b>, ואז <b>הוסף</b>"],["app","לפתוח מהאייקון החדש <b>RayOps</b> ולהתחבר"],["bell","ללחוץ על הכפתור האפור <b>התראות כבויות</b> ולאשר. כשהוא ירוק, ההתראות פועלות"]])+'<p class="hint">ההתראות באייפון עובדות רק מהאייקון שבמסך הבית, עם מערכת 16.4 ומעלה.</p>',iPhone],
+  N=["אנדרואיד",(instAsk?'<button class="btn primary fwide" type="button" data-instnow>התקנה עכשיו</button>':"")+ol([["web","לפתוח את הקישור הזה ב<b>כרום</b>"],["dots","ללחוץ על <b>שלוש הנקודות</b> למעלה"],["dl","לבחור <b>התקנת האפליקציה</b> או <b>הוספה למסך הבית</b>"],["app","לפתוח מהאייקון החדש <b>RayOps</b> ולהתחבר"],["bell","ללחוץ על הכפתור האפור <b>התראות כבויות</b> ולאשר. כשהוא ירוק, ההתראות פועלות"]]),and];
+  return(and?[N,I]:[I,N]).map(([t,h,o])=>`<details class="insd" ${o?"open":""}><summary>התקנה ב${t}</summary>${h}</details>`).join("");}
+document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
+  if(g("[data-inst-how]")){mini(`<div class="shead"><h2>התקנת האפליקציה בטלפון</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${installHtml()}`,"var(--ok)");return;}
+  if((b=g("[data-instnow]"))){const a=instAsk;instAsk=null;b.disabled=true;if(a){await a.prompt();await a.userChoice.catch(()=>{});}return;}
+  if((b=g("#pushBtn"))){if(PST==="off"||PST==="err"){b.disabled=true;let er=null;try{const x=await HZ.push.on();if(x==="on")toast("ההתראות פועלות במכשיר הזה",true);}catch(x){er=x;logErr(why(x),"device push");}b.disabled=false;await pushState();if(er)toast("ההפעלה נכשלה: "+(er.msg||pushWhy()||"נסו שוב"));else if(PST!=="on")showAccount();}
+    else if(PST==="install")mini(`<div class="shead"><h2>התראות באייפון</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p>${pushWhy()}.</p>${installHtml()}`,"var(--ok)");else showAccount();}});
+addEventListener("visibilitychange",()=>{if(!document.hidden&&role)pushState().catch(()=>{});});
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-dev],[data-devtest]");if(!t)return;const box=t.closest("#devBox,#devOffer"),say=x=>{const m=box&&box.querySelector("[data-devmsg]");if(m)m.textContent=x;};t.disabled=true;
   try{
-    if(t.hasAttribute("data-devtest")){const r=await HZ.push.test();say(r.sent?"נשלחה התראת ניסיון":"ההתראה לא נשלחה. לכבות ולהפעיל שוב");t.disabled=false;return;}
-    if(t.dataset.dev==="install"){const a=instAsk;instAsk=null;if(a){await a.prompt();await a.userChoice.catch(()=>{});}await renderDevice(t.dataset.box);return;}
+    if(t.hasAttribute("data-devtest")){let r=await HZ.push.test();if(!r.sent){await HZ.push.off();await HZ.push.on();r=await HZ.push.test();await pushState();} // הרישום פג אצל אפל או גוגל: נרשמים מחדש
+      say(r.sent?"נשלחה. אם לא קפצה התראה תוך דקה, לבדוק שהטלפון לא במצב ריכוז":"ההתראה לא נשלחה, נסו שוב מאוחר יותר");if(!r.sent)logErr("push test: 0 sent","device test");t.disabled=false;return;}
     if(t.dataset.dev==="push"){if(t.dataset.on)await HZ.push.off();else if(await HZ.push.on()!=="on"){await renderDevice(t.dataset.box);return;}}
     else if(t.dataset.on)HZ.bio.off();else await HZ.bio.on({id:me.id,name:myNm,login:me.login});
     await renderDevice(t.dataset.box);
-  }catch(er){t.disabled=false;if(!er||er.name!=="NotAllowedError")logErr(why(er),"device "+(t.dataset.dev||"test"));say(er&&er.name==="NotAllowedError"?"הפעולה בוטלה":"ההפעלה נכשלה, נסו שוב");}
+  }catch(er){t.disabled=false;if(!er||er.name!=="NotAllowedError"||t.dataset.dev==="push")logErr((er&&er.name||"")+" "+why(er),"device "+(t.dataset.dev||"test"));say(er&&er.name==="NotAllowedError"?"הפעולה בוטלה":"ההפעלה נכשלה, נסו שוב");}
 });
 // asked once on every device, whoever signs in later; the choice itself is kept by HZ.push / HZ.bio
 async function offerDevice(){try{if(localStorage.getItem("hz_devAsked"))return;}catch(_){return;}
@@ -2063,7 +2132,7 @@ async function enter(){
   db=HZ.db;db.batch=ops=>HZ.batch(ops);assets=HZ.assets;role=u.role;acc={contractor:u.contractor};me={id:u.id,login:u.login};myNm=u.name;canWrite=role!=="viewer";
   let nm={};if(officeRole())nm=await names;nm[me.id]=myNm;
   window.__user={profiles:async ids=>Object.fromEntries(ids.map(i=>[i,{name:nm[i]||""}]))};
-  begin();HZ.push.renew().catch(()=>{});setTimeout(offerDevice,1500);
+  begin();HZ.push.renew().catch(()=>{}).then(pushState).catch(()=>{});setTimeout(offerDevice,1500);
 }
 if("serviceWorker"in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.open)openWhenLoaded(e.data.open);});
 // a new version arrived: move to it now if nothing is open or being typed, otherwise at the next opening
@@ -2074,13 +2143,13 @@ let wantOpen=new URLSearchParams(location.search).get("c");if(wantOpen)history.r
 // "i:<id>" בהתראה = התקנה בלוח, ולא תיק
 function openInst(){if(!wantOpen||!wantOpen.startsWith("i:"))return false;const id=wantOpen.slice(2);if(isOffice()&&installs.some(x=>x.id===id)){wantOpen=null;closeFile();showInstall(id);}return true;}
 function openWhenLoaded(id){wantOpen=id;if(role)HZ.pull().catch(()=>{}).then(()=>{if(openInst())return;if(wantOpen&&rows.some(r=>r.id===wantOpen)){closeMini();openFile(wantOpen);}wantOpen=null;});}
-function end(){subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];clearInterval(X.t);X.seq=0;X.ok=false;X.tab="";X.edit=false;X.rows.clear();X.tabs={};X.undo=[];renderXl();closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
+function end(){PST="";$("pushBtn").hidden=$("instRow").hidden=true;subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];clearInterval(X.t);X.seq=0;X.ok=false;X.tab="";X.edit=false;X.rows.clear();X.tabs={};X.undo=[];renderXl();closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
 function gate(st,msg){
   document.body.classList.add("locked");
   const T={check:"טוען…",blocked:"המשתמש הזה מוקפא. לבירור אפשר לפנות לנדב.",none:"למשתמש הזה אין הרשאה לאפליקציה. לבירור אפשר לפנות לנדב.",err:"לא ניתן להתחבר לשרת כרגע.",offline:"אין חיבור לאינטרנט."};
   const pw=pwField,bx=HZ.bio.get();
-  $("gateBox").innerHTML=st==="login"||st==="blocked"||st==="none"?`<h2>כניסה למערכת</h2>${T[st]?`<p role="alert" style="color:var(--bad)">${T[st]}</p>`:""}<form id="gForm"><label class="f" style="margin-bottom:10px">שם משתמש או מייל<input id="gLogin" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>${pw("gPw","סיסמה","current-password")}<p class="hint" id="gMsg" role="alert" style="color:var(--bad)">${esc(msg||"")}</p><button class="btn primary" style="width:100%" id="gGo">כניסה</button></form><p class="hint" style="margin:12px 0 0">שכחתם סיסמה? נדב יכול להגדיר לכם חדשה.</p>`
-   :st==="bio"?`<h2>שלום ${esc(bx?bx.name:"")}</h2><button class="btn primary" style="width:100%;min-height:56px" type="button" id="gBio">כניסה עם טביעת אצבע או זיהוי פנים</button><p class="hint" id="gBioMsg" role="alert" style="color:var(--bad)"></p><button class="btn" style="width:100%" type="button" id="gPwd">כניסה עם סיסמה</button>`
+  $("gateBox").innerHTML=st==="login"||st==="blocked"||st==="none"?`<h2>כניסה למערכת</h2>${T[st]?`<p role="alert" style="color:var(--bad)">${T[st]}</p>`:""}<form id="gForm"><label class="f" style="margin-bottom:10px">שם משתמש או מייל<input id="gLogin" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>${pw("gPw","סיסמה","current-password")}<p class="hint" id="gMsg" role="alert" style="color:var(--bad)">${esc(msg||"")}</p><button class="btn primary" style="width:100%" id="gGo">כניסה</button></form><p class="hint" style="margin:12px 0 0">שכחתם סיסמה? נדב יכול להגדיר לכם חדשה.</p>${standalone?"":installHtml()}`
+   :st==="bio"?`<h2>שלום ${esc(bx?bx.name:"")}</h2><button class="btn primary" style="width:100%;min-height:56px" type="button" id="gBio">כניסה עם טביעת אצבע או זיהוי פנים</button><p class="hint" id="gBioMsg" role="alert" style="color:var(--bad)"></p><button class="btn" style="width:100%" type="button" id="gPwd">כניסה עם סיסמה</button>${standalone?"":installHtml()}`
    :st==="newpw"?`<h2>שלום ${esc(myNm)}</h2><p>זו הכניסה הראשונה. בחרו סיסמה משלכם.</p><form id="nForm">${pw("gnPw","סיסמה חדשה (8 תווים ומעלה)","new-password")}${pw("gnPw2","שוב, לאימות","new-password")}<p class="hint" id="gnMsg" role="alert"></p><button class="btn primary" style="width:100%">שמירה וכניסה</button></form>`
    :`<h2 dir="ltr" style="text-align:center">RayOps</h2><p class="hint" style="text-align:center;margin-top:-6px">תפעול · הצבות · סטטוס</p><p role="status">${T[st]}</p>${st==="err"||st==="offline"?'<button class="btn primary" type="button" data-reload>ניסיון נוסף</button>':""}`;
 }
@@ -2108,5 +2177,11 @@ function begin(){
   }
   HZ.start(async pw=>{end();await HZ.signOut();role=null;gate(pw?"login":"blocked",pw?"הוגדרה לכם סיסמה חדשה. להיכנס איתה.":"");}).catch(()=>{$("loadNote").textContent="הנתונים לא נטענו. בדקו את החיבור לאינטרנט – המערכת תנסה שוב לבד.";});
 }
+/* ---------- חזרה לראש הדף ---------- */
+const topBox=()=>["pv"].some(x=>$(x)&&!$(x).hidden)?null:["docDlg","miniDlg","fileDlg"].map(x=>$(x)).find(x=>x&&!x.hidden)?.querySelector(".sheet")||document.scrollingElement;
+let topT=0;const drawTop=()=>{topT=0;const x=topBox();$("topBtn").hidden=!role||!x||x.scrollTop<innerHeight*.9;};
+document.addEventListener("scroll",()=>{if(!topT)topT=requestAnimationFrame(drawTop);},{capture:true,passive:true});
+new MutationObserver(()=>{if(!topT)topT=requestAnimationFrame(drawTop);}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["hidden"]});
+$("topBtn").addEventListener("click",()=>{const x=topBox();if(x)x.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});});
 start();
 }
