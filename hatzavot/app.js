@@ -1509,6 +1509,15 @@ async function drawHealth(){let h;try{h=await HZ.health();}catch(_){if($("sHealt
     [!h.errors24,h.errors24?`${h.errors24} תקלות נרשמו ב-24 השעות האחרונות`:"אין תקלות ב-24 השעות האחרונות"],
     [!(h.noPush||[]).length,(h.noPush||[]).length?"בלי התראות פעילות: "+h.noPush.join(", "):"לכולם יש מכשיר עם התראות"]];
   b.innerHTML=L.map(([ok,t])=>`<div class="hl ${ok?"":"no"}">${esc(t)}</div>`).join("");}
+// גשר לוואן דרייב של PV: עותק מאומת לכל קובץ. האישור נעשה פעם אחת, בחלון פרטי, עם PV
+const OD_BAD={reconnect:"החיבור נותק, צריך לאשר שוב עם PV",secret:"המפתח של האפליקציה פג או הוחלף",full:"אין מקום בדרייב של PV"};
+async function drawOd(){let o;try{o=await HZ.odState();}catch(_){if($("sOd"))$("sOd").textContent="לא ניתן לבדוק כרגע";return;}
+  const b=$("sOd");if(!b)return;const st=o.status||{},bad=o.connected&&st.ok===false,L=o.connected?[[!bad,bad?OD_BAD[st.why]||"החיבור נעצר":"מחובר לדרייב של PV"],[o.copied>=o.total,`${o.copied} מתוך ${o.total} קבצים עם עותק מאומת${o.last?" · אחרון "+fmtD(Date.parse(o.last)):""}`]]:[[false,"עוד לא מחובר"]];if(o.failed)L.push([false,`${o.failed} קבצים לא הועתקו אחרי 3 ניסיונות`]);
+  b.innerHTML=L.map(([ok,t])=>`<div class="hl ${ok?"":"no"}">${esc(t)}</div>`).join("")+`<div class="linkrow" style="margin-top:8px"><button class="btn sm ${o.connected&&!bad?"":"primary"}" type="button" data-odlink>${o.connected?"חיבור מחדש":"יצירת קישור חיבור"}</button></div><div id="sOdL"></div>`;}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-odlink],[data-odcopy]");if(!b)return;
+  if(b.dataset.odcopy!==undefined){try{await navigator.clipboard.writeText($("odUrl").value);toast("הקישור הועתק",true);}catch(_){$("odUrl").select();}return;}
+  b.disabled=true;let r;try{r=await HZ.odLink();}catch(_){r=null;}b.disabled=false;const d=$("sOdL");if(!d)return;
+  d.innerHTML=r&&r.ok?`<label class="f full">לפתוח בחלון פרטי ולהיכנס עם PV (בתוקף לשעה)<input id="odUrl" dir="ltr" readonly value="${esc(r.url)}"></label><button class="btn sm" type="button" data-odcopy>העתקת הקישור</button>`:`<p class="hint">${r&&r.error==="no_secret"?"חסר המפתח של האפליקציה בשרת.":"הקישור לא נוצר, נסו שוב."}</p>`;});
 function showSettings(){conTplDraft=null;
   mini(`<div class="shead"><h2>הגדרות</h2><button class="btn sm" type="button" data-closemini>✕</button></div>
   <div class="grid">
@@ -1522,9 +1531,9 @@ function showSettings(){conTplDraft=null;
       <div class="linkrow">${settings.constructorTemplate&&settings.constructorTemplate.id?fileLink(settings.constructorTemplate,"טופס ריק חתום"):'<span class="tag miss">טרם צורף טופס ריק חתום</span>'}${role==="manager"?`<button class="btn sm" type="button" id="sConTpl">${settings.constructorTemplate?"החלפת הטופס":"📎 צירוף טופס ריק חתום"}</button><span class="hint" id="sConTplL"></span>`:""}</div>
       <label class="ck ${CON_ENABLED&&conTplOk()?"":"off"}" style="margin-top:8px"><input type="checkbox" id="sConAuto" ${settings.constructorAuto?"checked":""} ${CON_ENABLED&&conTplOk()&&role==="manager"?"":"disabled"}> מצב שליחה אוטומטית – דוח קונסטרוקטור</label>
       <p class="hint" style="margin:4px 0 0">${CON_ENABLED?(conTplOk()?"רק נדב יכול להפעיל או לכבות.":"כבוי. יופעל אחרי צירוף הטופס החתום."):"האפשרות עוד לא פעילה – תופעל בהוראת נדב."} המיילים עצמם יוצאים רק כששליחת המיילים בסבב הסנכרון פעילה.</p></div>
-  </div>${role==="manager"?`<div class="conbox" style="margin-top:12px"><b>מצב המערכת</b><div id="sHealth" class="hint">בודק…</div></div><div class="conbox" style="margin-top:12px"><b>תקלות אחרונות במכשירים</b> <button class="btn sm" type="button" id="sErr">הצגה</button><div id="sErrL"></div></div>`:""}
+  </div>${role==="manager"?`<div class="conbox" style="margin-top:12px"><b>מצב המערכת</b><div id="sHealth" class="hint">בודק…</div></div><div class="conbox" style="margin-top:12px"><b>גיבוי הקבצים לוואן דרייב</b><div id="sOd" class="hint">בודק…</div></div><div class="conbox" style="margin-top:12px"><b>תקלות אחרונות במכשירים</b> <button class="btn sm" type="button" id="sErr">הצגה</button><div id="sErrL"></div></div>`:""}
   <div class="actions"><span></span><button class="btn primary" type="button" id="sSave">שמירה</button></div>`);
-  if($("sHealth"))drawHealth();
+  if($("sHealth")){drawHealth();drawOd();}
   if($("sErr"))$("sErr").onclick=async()=>{const L=$("sErrL");L.textContent="טוען…";try{const e=await HZ.errorsRecent();L.innerHTML=e.length?`<ul class="elog" style="list-style:none;padding:0;margin:6px 0 0">${e.map(x=>`<li><b>${fmtD(Date.parse(x.at))} ${new Date(x.at).toTimeString().slice(0,5)}</b> · ${esc(x.name||"")} (${esc(x.role||"")}) · ${esc(x.place||"")} · ${esc(x.ver||"")}<br><span dir="ltr" style="font-size:12px;overflow-wrap:anywhere">${esc(String(x.msg).slice(0,240))}</span></li>`).join("")}</ul>`:'<p class="hint">אין תקלות ב-60 הימים האחרונים.</p>';}catch(_){L.textContent="לא ניתן לטעון כרגע";}};
   if($("sConTpl"))$("sConTpl").onclick=()=>pick(".pdf,image/*,.doc,.docx",async f=>{$("sConTplL").textContent="מעלה…";try{conTplDraft=await upload(f);$("sConTplL").textContent=f.name+" – יישמר בלחיצה על שמירה";const c=$("sConAuto");if(c&&role==="manager"&&CON_ENABLED)c.disabled=false;}catch(er){$("sConTplL").textContent=(er&&er.msg)||"ההעלאה נכשלה";}});
 }

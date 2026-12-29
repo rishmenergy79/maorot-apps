@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>חיבור לוואן דרייב – RayOps</title>
+<style>:root{color-scheme:light dark;--b:#f3f6fc;--s:#fff;--f:#14213d;--c:#64748b}@media(prefers-color-scheme:dark){:root{--b:#101a33;--s:#1b2745;--f:#eef2fb}}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--b);color:var(--f);font:17px/1.6 Arial,sans-serif}main{background:var(--s);border-top:6px solid var(--c);border-radius:16px;padding:28px;max-width:460px;margin:16px}h1{font-size:23px;margin:0 0 8px}p{margin:0}</style></head>
+<body><main id="m"><h1 id="h">חיבור לוואן דרייב</h1><p id="p"></p></main>
+<script>
+const M={ok:["#15803d","החיבור הושלם","הקבצים יתחילו להיות מועתקים לדרייב של PV בדקות הקרובות. אפשר לסגור את החלון."],
+consent:["#b45309","נדרש אישור של מנהל המערכת","הארגון לא מאפשר ל-PV לאשר לבד. צריך שהמנהל יאשר פעם אחת את האפליקציה Maorot Files Bridge."],
+wrong:["#b91c1c","נכנסת עם חשבון אחר","צריך להיכנס עם pv@menergy.co.il, חשבון העבודה. לפתוח חלון פרטי חדש וליצור קישור חדש."],
+expired:["#b45309","הקישור כבר לא בתוקף","הקישור טוב לשעה ולשימוש אחד. ליצור קישור חדש בהגדרות של RayOps."],
+declined:["#b45309","האישור בוטל","לא נשמר דבר. אפשר לפתוח שוב את אותו קישור."],
+secret:["#b91c1c","המפתח בשרת לא תקין","המפתח של האפליקציה לא התקבל. צריך להזין אותו מחדש וליצור קישור חדש."],
+folder:["#b91c1c","הדרייב לא נפתח","הכניסה הצליחה, אבל התיקייה של האפליקציה לא נפתחה. לשלוח צילום של הדף הזה."],
+error:["#b91c1c","החיבור לא הושלם","לא נשמר דבר. ליצור קישור חדש ולנסות שוב."]};
+const x=M[location.hash.slice(1)]||M.error;m.style.setProperty("--c",x[0]);h.textContent=x[1];p.textContent=x[2];
+</script></body></html>
