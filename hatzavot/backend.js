@@ -225,6 +225,9 @@
     logError,
     async health() { const { data, error } = await sb.rpc("hz_health"); if (error) throw fail(error); return data; },
     async odState() { const { data, error } = await sb.rpc("hz_od_state"); if (error) throw fail(error); return data; },
+    async docs(b) { const { data: s } = await sb.auth.getSession(), t = s && s.session && s.session.access_token;
+      const r = await tfetch(CFG.url + "/functions/v1/rayops-docs", { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key, Authorization: "Bearer " + t }, body: JSON.stringify(b) }); return r.json().catch(() => ({ ok: false, error: "server_" + r.status })); },
+    async mailState() { const { data } = await sb.rpc("hz_mail_state"); return data; },
     async odLink() { const { data, error } = await sb.functions.invoke("onedrive-bridge", { body: { action: "link" } }); if (error) throw fail(error); return data; },
     async errorsRecent() { const { data, error } = await sb.rpc("hz_errors_recent"); if (error) throw fail(error); return data || []; },
     async setPassword(p) { const { error } = await sb.auth.updateUser({ password: p }); if (!error) await sb.rpc("hz_password_changed"); return error; },
