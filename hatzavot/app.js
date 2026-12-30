@@ -173,6 +173,10 @@ async function withBusy(key,fn){busy[key]=true;renderFile();try{await fn();}catc
 /* ---------- header / pipeline ---------- */
 // התראות כלליות: לכל משתמש משרד מהרגע שנוצר, וסימון "נקרא" לכל אחד בנפרד (rd_<user id>). to="anna" הוא השם הישן של "המשרד"
 const nMine=n=>n.toUserId?!!me&&n.toUserId===me.id:n.to==="anna"||!n.to&&(!n.toRole||[].concat(n.toRole).includes(role));
+// "כשהאפליקציה פתוחה": הודעה חדשה בפעמון קופצת מהמסך עצמו. מה שכבר היה בטעינה לא קופץ
+let nSeen=null;
+function openPush(){const old=nSeen;nSeen=new Set(notifs.map(n=>n.id));if(!old||!role||!HZ.push.open()||bellOff())return;
+  notifs.filter(n=>!old.has(n.id)&&nMine(n)&&!nRead(n)&&now()-(n.at||0)<36e5).slice(-4).forEach(n=>HZ.push.show("RayOps",String(n.text||"הודעה חדשה").slice(0,180),n.clientId,n.id).catch(()=>{}));}
 const nRead=n=>!!(n.read||me&&n["rd_"+me.id]),bellOff=()=>!!(me&&settings["bellOff_"+me.id]);
 function renderPipe(){reqBar();if(isOffice()&&stageF==="comp")stageF="all";
   const cnt={};STAGES.forEach(s=>cnt[s.k]=0);
@@ -1764,38 +1768,41 @@ const iPhone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==
 let instAsk=null;const reDev=()=>{for(const b of["devBox","devOffer"])if($(b))renderDevice(b);};
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();instAsk=e;reDev();});addEventListener("appinstalled",()=>{instAsk=null;reDev();});
 // מצב אמיתי: אישור במכשיר, מנוי, ורישום שנשמר בשרת
-let PST="";const PTX={on:"התראות פעילות",off:"התראות כבויות",err:"התראות כבויות",denied:"התראות חסומות",install:"התראות כבויות",no:"אין התראות בדפדפן הזה"};
+let PST="";const PTX={on:"התראות פעילות",open:"התראות פעילות כשהאפליקציה פתוחה",off:"התראות כבויות",err:"התראות כבויות",denied:"התראות חסומות",install:"התראות כבויות",no:"אין התראות בדפדפן הזה"};
 async function pushState(){PST=iPhone&&!standalone?"install":await HZ.push.state();drawPush();return PST;}
-function drawPush(){const b=$("pushBtn");if(!b)return;b.hidden=!PST||!role;b.setAttribute("aria-pressed",PST==="on");b.textContent="🔔 "+(PTX[PST]||"");const r=$("instRow");if(r)r.hidden=standalone||!role;}
-const pushWhy=()=>({denied:iPhone?"ההתראות חסומות. באייפון: הגדרות ← עדכונים ← RayOps ← לאפשר עדכונים":"ההתראות חסומות. בהגדרות הדפדפן לאתר הזה יש לאפשר התראות ולנסות שוב",install:"באייפון ההתראות עובדות רק מהאייקון שבמסך הבית. קודם להתקין, ואז לפתוח משם",err:"הרישום לא נשמר בשרת. בדקו את החיבור ולחצו שוב",no:"הדפדפן הזה לא תומך בהתראות"+(iPhone?". צריך אייפון עם מערכת 16.4 ומעלה":"")})[PST]||"";
+function drawPush(){const b=$("pushBtn");if(!b)return;b.hidden=!PST||!role;b.setAttribute("aria-pressed",PST==="on"||PST==="open");b.textContent="🔔 "+(PTX[PST]||"");const r=$("instRow");if(r){r.hidden=standalone||!role;r.textContent=PHONE?"📲 התקנת האפליקציה בטלפון":"💻 התקנת האפליקציה";}}
+const pushWhy=()=>({open:"הדפדפן במחשב הזה לא מצליח להתחבר לשירות ההתראות שלו. לכן ההתראות קופצות רק כשהאפליקציה פתוחה, גם אם היא ממוזערת",denied:iPhone?"ההתראות חסומות. באייפון: הגדרות ← עדכונים ← RayOps ← לאפשר עדכונים":"ההתראות חסומות. בהגדרות הדפדפן לאתר הזה יש לאפשר התראות ולנסות שוב",install:"באייפון ההתראות עובדות רק מהאייקון שבמסך הבית. קודם להתקין, ואז לפתוח משם",err:"הרישום לא נשמר בשרת. בדקו את החיבור ולחצו שוב",no:"הדפדפן הזה לא תומך בהתראות"+(iPhone?". צריך אייפון עם מערכת 16.4 ומעלה":"")})[PST]||"";
 const tgl=(on,at,can)=>`<button class="btn sm tgl" type="button" ${at} aria-pressed="${!!on}" ${can===false?"disabled":""}>${on?"פעיל":"כבוי"}</button>`;
 async function renderDevice(box){
   const [bo]=await Promise.all([HZ.bio.ok(),pushState()]);if(!$(box))return;
-  const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOn=PST==="on",who=officeRole()?"כשקבלן מחזיר תיק או מבקש פרטי קשר":"כשנכנסת עבודה חדשה או שיש בה שינוי";
+  const bx=HZ.bio.get(),bOn=!!(bx&&bx.uid===me.id),pOn=PST==="on"||PST==="open",who=officeRole()?"כשקבלן מחזיר תיק או מבקש פרטי קשר":"כשנכנסת עבודה חדשה או שיש בה שינוי";
   const row=(t,h,k,on,can)=>`<div class="devrow"><div class="t"><b>${t}</b><span class="hint">${h}</span></div>${tgl(on,`data-dev="${k}" data-on="${on?1:""}" data-box="${box}"`,can)}</div>`;
-  $(box).innerHTML=(standalone?"":`<div class="devrow"><div class="t"><b>התקנה בטלפון</b><span class="hint">סמל במסך הבית, נפתחת במסך מלא</span></div><button class="btn sm primary" type="button" data-inst-how>איך מתקינים?</button></div>`)+row("התראות במכשיר הזה",pOn?"פועלות – "+who:pushWhy()||"הודעה קופצת "+who,"push",pOn,PST!=="no"&&PST!=="install"&&PST!=="denied")
+  $(box).innerHTML=(standalone?"":`<div class="devrow"><div class="t"><b>${PHONE?"התקנה בטלפון":"התקנה במחשב"}</b><span class="hint">${PHONE?"סמל במסך הבית, נפתחת במסך מלא":"סמל בשולחן העבודה, נפתחת בחלון משלה"}</span></div><button class="btn sm primary" type="button" data-inst-how>איך מתקינים?</button></div>`)+row("התראות במכשיר הזה",PST==="on"?"פועלות – "+who:pushWhy()||"הודעה קופצת "+who,"push",pOn,PST!=="no"&&PST!=="install"&&PST!=="denied")
     +(pOn?`<button class="btn sm" type="button" data-devtest style="margin-top:6px">שלח לי התראת בדיקה</button>`:"")
     +row("כניסה עם טביעת אצבע או זיהוי פנים",bOn?"פועלת במכשיר הזה":bo?"במקום להקליד סיסמה בכל כניסה, במכשיר הזה בלבד":"במכשיר הזה לא מוגדר אמצעי זיהוי ביומטרי","bio",bOn,bo||bOn)+(bOn?`<button class="btn sm" type="button" id="acLock" style="margin-top:6px">נעילת האפליקציה עכשיו</button>`:"")+`<p class="hint" data-devmsg role="status"></p>`;
 }
 // הוראות התקנה: המכשיר שממנו נכנסו ראשון ופתוח
 const SI={share:'<path d="M12 15V3M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>',plus:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/>',app:'<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="12" r="3.500"/>',bell:'<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>',web:'<circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>',dots:'<circle cx="12" cy="5" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="12" cy="19" r="1.500"/>',dl:'<path d="M12 4v11M8 11l4 4 4-4M5 20h14"/>'};
+const PHONE=iPhone||/Android|Mobi/.test(navigator.userAgent),EDGE=/Edg\//.test(navigator.userAgent);
 const sic=k=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SI[k]}</svg>`;
-function installHtml(){const and=/Android/.test(navigator.userAgent),ol=S=>`<ol class="ins">${S.map(([i,t])=>`<li><i>${sic(i)}</i><span>${t}</span></li>`).join("")}</ol>`,
+function installHtml(){const NOW='<button class="btn primary fwide" type="button" data-instnow>התקנה עכשיו</button>',and=/Android/.test(navigator.userAgent),ol=S=>`<ol class="ins">${S.map(([i,t])=>`<li><i>${sic(i)}</i><span>${t}</span></li>`).join("")}</ol>`,
   I=["אייפון",ol([["web","לפתוח את הקישור הזה ב<b>ספארי</b>"],["share","ללחוץ על כפתור <b>השיתוף</b>, הריבוע עם החץ למעלה"],["plus","לגלול ולבחור <b>הוספה למסך הבית</b>, ואז <b>הוסף</b>"],["app","לפתוח מהאייקון החדש <b>RayOps</b> ולהתחבר"],["bell","ללחוץ על הכפתור האפור <b>התראות כבויות</b> ולאשר. כשהוא ירוק, ההתראות פועלות"]])+'<p class="hint">ההתראות באייפון עובדות רק מהאייקון שבמסך הבית, עם מערכת 16.4 ומעלה.</p>',iPhone],
-  N=["אנדרואיד",(instAsk?'<button class="btn primary fwide" type="button" data-instnow>התקנה עכשיו</button>':"")+ol([["web","לפתוח את הקישור הזה ב<b>כרום</b>"],["dots","ללחוץ על <b>שלוש הנקודות</b> למעלה"],["dl","לבחור <b>התקנת האפליקציה</b> או <b>הוספה למסך הבית</b>"],["app","לפתוח מהאייקון החדש <b>RayOps</b> ולהתחבר"],["bell","ללחוץ על הכפתור האפור <b>התראות כבויות</b> ולאשר. כשהוא ירוק, ההתראות פועלות"]]),and];
-  return(and?[N,I]:[I,N]).map(([t,h,o])=>`<details class="insd" ${o?"open":""}><summary>התקנה ב${t}</summary>${h}</details>`).join("");}
+  N=["אנדרואיד",(instAsk&&and?NOW:"")+ol([["web","לפתוח את הקישור הזה ב<b>כרום</b>"],["dots","ללחוץ על <b>שלוש הנקודות</b> למעלה"],["dl","לבחור <b>התקנת האפליקציה</b> או <b>הוספה למסך הבית</b>"],["app","לפתוח מהאייקון החדש <b>RayOps</b> ולהתחבר"],["bell","ללחוץ על הכפתור האפור <b>התראות כבויות</b> ולאשר. כשהוא ירוק, ההתראות פועלות"]]),and];
+  const C=["המחשב הזה",(instAsk?NOW+'<p class="hint">לאשר בחלון שנפתח. נוצר סמל בשולחן העבודה.</p>':ol([["app","אולי היא כבר מותקנת: לחפש <b>RayOps</b> בתפריט ההתחלה של ווינדוס"],["dots",EDGE?"אם לא: <b>שלוש הנקודות</b> למעלה, ואז <b>יישומים</b>":"אם לא: <b>שלוש הנקודות</b> למעלה, ואז <b>העברה, שמירה ושיתוף</b>"],["dl",EDGE?"לבחור <b>התקן אתר זה כיישום</b>":"לבחור <b>התקנת הדף כאפליקציה</b>. אם כתוב שם <b>פתיחה באפליקציה</b>, היא כבר מותקנת"]])+'<p class="hint">בחלון גלישה בסתר אי אפשר להתקין.</p>'),true];
+  return(!PHONE?[C,I,N]:and?[N,I]:[I,N]).map(([t,h,o])=>`<details class="insd" ${o?"open":""}><summary>${t==="המחשב הזה"?"התקנה במחשב הזה":"התקנה ב"+t}</summary>${h}</details>`).join("");}
 document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
-  if(g("[data-inst-how]")){mini(`<div class="shead"><h2>התקנת האפליקציה בטלפון</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${installHtml()}`,"var(--ok)");return;}
+  if(g("[data-inst-how]")){mini(`<div class="shead"><h2>התקנת האפליקציה</h2><button class="btn sm" type="button" data-closemini>✕</button></div>${installHtml()}`,"var(--ok)");return;}
   if((b=g("[data-instnow]"))){const a=instAsk;instAsk=null;b.disabled=true;if(a){await a.prompt();await a.userChoice.catch(()=>{});}return;}
-  if((b=g("#pushBtn"))){if(PST==="off"||PST==="err"){b.disabled=true;let er=null;try{const x=await HZ.push.on();if(x==="on")toast("ההתראות פועלות במכשיר הזה",true);}catch(x){er=x;logErr(why(x),"device push");}b.disabled=false;await pushState();if(er)toast("ההפעלה נכשלה: "+(er.msg||pushWhy()||"נסו שוב"));else if(PST!=="on")showAccount();}
+  if((b=g("#pushBtn"))){if(PST==="off"||PST==="err"){b.disabled=true;let er=null;try{const x=await HZ.push.on();if(x==="on")toast("ההתראות פועלות במכשיר הזה",true);if(x==="open"){logErr("open mode: "+why(HZ.push.why),"device push");HZ.push.why=null;setTimeout(()=>showAccount(),200);}}catch(x){er=x;logErr(why(x),"device push");}b.disabled=false;await pushState();if(er)toast("ההפעלה נכשלה: "+(er.msg||pushWhy()||"נסו שוב"));else if(PST!=="on"&&PST!=="open")showAccount();}
     else if(PST==="install")mini(`<div class="shead"><h2>התראות באייפון</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p>${pushWhy()}.</p>${installHtml()}`,"var(--ok)");else showAccount();}});
 addEventListener("visibilitychange",()=>{if(!document.hidden&&role)pushState().catch(()=>{});});
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-dev],[data-devtest]");if(!t)return;const box=t.closest("#devBox,#devOffer"),say=x=>{const m=box&&box.querySelector("[data-devmsg]");if(m)m.textContent=x;};t.disabled=true;
   try{
+    if(t.hasAttribute("data-devtest")&&PST==="open"){await HZ.push.show("בדיקה – RayOps","ההתראות פועלות כשהאפליקציה פתוחה","","test"+now());say("נשלחה. אם לא קפצה התראה, לבדוק שהתראות מופעלות בהגדרות ווינדוס ושמצב \"נא לא להפריע\" כבוי");t.disabled=false;return;}
     if(t.hasAttribute("data-devtest")){let r=await HZ.push.test();if(!r.sent){await HZ.push.off();await HZ.push.on();r=await HZ.push.test();await pushState();} // הרישום פג אצל אפל או גוגל: נרשמים מחדש
       say(r.sent?"נשלחה. אם לא קפצה התראה תוך דקה, לבדוק שהטלפון לא במצב ריכוז":"ההתראה לא נשלחה, נסו שוב מאוחר יותר");if(!r.sent)logErr("push test: 0 sent","device test");t.disabled=false;return;}
-    if(t.dataset.dev==="push"){if(t.dataset.on)await HZ.push.off();else if(await HZ.push.on()!=="on"){await renderDevice(t.dataset.box);return;}}
+    if(t.dataset.dev==="push"){if(t.dataset.on)await HZ.push.off();else if(!["on","open"].includes(await HZ.push.on())){await renderDevice(t.dataset.box);return;}if(HZ.push.why){logErr("open mode: "+why(HZ.push.why),"device push");HZ.push.why=null;}}
     else if(t.dataset.on)HZ.bio.off();else await HZ.bio.on({id:me.id,name:myNm,login:me.login});
     await renderDevice(t.dataset.box);
   }catch(er){t.disabled=false;if(!er||er.name!=="NotAllowedError"||t.dataset.dev==="push")logErr((er&&er.name||"")+" "+why(er),"device "+(t.dataset.dev||"test"));say(er&&er.name==="NotAllowedError"?"הפעולה בוטלה":"ההפעלה נכשלה, נסו שוב");}
@@ -2271,7 +2278,7 @@ let wantOpen=new URLSearchParams(location.search).get("c");if(wantOpen)history.r
 // "i:<id>" בהתראה = התקנה בלוח, ולא תיק
 function openInst(){if(!wantOpen||!wantOpen.startsWith("i:"))return false;const id=wantOpen.slice(2);if(isOffice()&&installs.some(x=>x.id===id)){wantOpen=null;closeFile();showInstall(id);}return true;}
 function openWhenLoaded(id){wantOpen=id;if(role)HZ.pull().catch(()=>{}).then(()=>{if(openInst())return;if(wantOpen&&rows.some(r=>r.id===wantOpen)){closeMini();openFile(wantOpen);}wantOpen=null;});}
-function end(){PST="";$("pushBtn").hidden=$("instRow").hidden=true;subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];clearInterval(X.t);X.seq=0;X.ok=false;X.tab="";X.edit=false;X.rows.clear();X.tabs={};X.undo=[];renderXl();closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
+function end(){PST="";nSeen=null;$("pushBtn").hidden=$("instRow").hidden=true;subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];clearInterval(X.t);X.seq=0;X.ok=false;X.tab="";X.edit=false;X.rows.clear();X.tabs={};X.undo=[];renderXl();closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
 function gate(st,msg){
   document.body.classList.add("locked");
   const T={check:"טוען…",blocked:"המשתמש הזה מוקפא. לבירור אפשר לפנות לנדב.",none:"למשתמש הזה אין הרשאה לאפליקציה. לבירור אפשר לפנות לנדב.",err:"לא ניתן להתחבר לשרת כרגע.",offline:"אין חיבור לאינטרנט."};
@@ -2300,7 +2307,7 @@ function begin(){
     on(db.doc("settings/priClose"),s=>{priClose=s.exists?{...s.data()}:{};if(isOffice())renderClose();});
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon("inbox");autoMatch();});
     setTimeout(()=>{if(role)loadXl();},3000);xLoop();
-    on(db.collection("notifications"),s=>{notifs=all(s);renderSoon("notifs");});
+    on(db.collection("notifications"),s=>{notifs=all(s);renderSoon("notifs");openPush();});
     // dupOf: אותה התקנה רשומה פעמיים באקסל של דרור. השורה נשארת בנתונים (אחרת הסנכרון ייצור אותה שוב) ולא מוצגת
     on(db.collection("installs"),s=>{installs=all(s).filter(i=>!i.dupOf);renderSoon("installs");openInst();});
   }
