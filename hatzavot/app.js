@@ -2301,7 +2301,8 @@ function begin(){
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon("inbox");autoMatch();});
     setTimeout(()=>{if(role)loadXl();},3000);xLoop();
     on(db.collection("notifications"),s=>{notifs=all(s);renderSoon("notifs");});
-    on(db.collection("installs"),s=>{installs=all(s);renderSoon("installs");openInst();});
+    // dupOf: אותה התקנה רשומה פעמיים באקסל של דרור. השורה נשארת בנתונים (אחרת הסנכרון ייצור אותה שוב) ולא מוצגת
+    on(db.collection("installs"),s=>{installs=all(s).filter(i=>!i.dupOf);renderSoon("installs");openInst();});
   }
   HZ.start(async pw=>{end();await HZ.signOut();role=null;gate(pw?"login":"blocked",pw?"הוגדרה לכם סיסמה חדשה. להיכנס איתה.":"");}).catch(()=>{$("loadNote").textContent="הנתונים לא נטענו. בדקו את החיבור לאינטרנט – המערכת תנסה שוב לבד.";});
 }
