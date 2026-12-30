@@ -77,14 +77,16 @@ const LAMP='<span class="lamp" title="מוכן להעברה לקבלן" aria-lab
 // תיק שנקלט מדוח הרישוי של פריוריטי נשאר במאגר עד שכל חומרי "מוכן לקבלן" קיימים בו (המשימה המתוזמנת משלימה אותם מפריוריטי), או עד שמשבצים אותו בלוח ההתקנות / מעבירים אותו לקבלן
 const inPool=r=>{if(!r.importedFrom||r.sentToContractorAt||r.execDate||r.workDoneAt||isAp(r))return false;return !!readyMissing(r).length&&!boardOf(r).length;};
 /* פריוריטי בתוך התיק. pri {st,upd} נכתב בכל בוקר מהדוח של כל ההזמנות (pri_status.py), ותאריך החיבור מ"ת.חיבור מונים": בשורה בלוח, או priConn בתיק שאינו בלוח */
-const priOf=r=>(r.pri||{}).st||(boardOf(r).map(i=>i.priSt||{}).find(p=>p.st&&p.so===r.soNumber)||{}).st||"";
-const connAt=r=>(r.priConn||{}).at||boardOf(r).map(i=>i.meterConnAt||"").sort().pop()||"";
-const isConn=r=>priOf(r)==="מחובר"||!!(connAt(r)&&connAt(r)<=iso(new Date())&&boardSt(r)!=="inprogress");
+// sum {st, conn} נכתב בתיק ע"י השרת (hz_board_client) ומגיע גם לשטח: מקור אחד לתיק ולפאנל
+const priOf=r=>(r.sum||{}).st||(r.pri||{}).st||(boardOf(r).map(i=>i.priSt||{}).find(p=>p.st&&p.so===r.soNumber)||{}).st||"";
+const connAt=r=>(r.sum||{}).conn||(r.priConn||{}).at||boardOf(r).map(i=>i.meterConnAt||"").sort().pop()||"";
+const isConn=r=>priOf(r)==="מחובר"||!!(connAt(r)&&connAt(r)<=iso(new Date())&&((r.board||{}).st||boardSt(r))!=="inprogress");
+const isInst=r=>priOf(r)==="סיום התקנה"; // פריוריטי אומר שההתקנה הסתיימה, גם אם הלוח עוד לא
 function stage(r){
   if(isConn(r))return"connected";
   if(r.workDoneAt)return"done";
   const B=boardSt(r);
-  if(B==="done")return"installed";
+  if(B==="done"||isInst(r))return"installed";
   if(r.execDate||B==="inprogress")return"scheduled";
   if(isAp(r))return B==="dated"?"scheduled":"approved";
   if(r.sentToContractorAt)return"layout";
@@ -112,7 +114,7 @@ function stepsHtml(r,small){const D=STEPS.map(([f])=>!!f(r)),ap=stage(r)==="appr
 // של מי העבודה: אותו כלל כמו hz_client_visible בשרת. לשטח השרת כבר שולח רק את שלו; במשרד הפאנל מציג מה שכל אחד מהם רואה
 let fWho="חגי";const FWHO=["חגי","ויקי"];
 function fieldFor(r,me){const b=r.board||{},con=norm(r.contractor),q=r.docReq||{},ins=b.in||"";
-  if(me==="חגי"&&q.at&&!q.off&&!q.doneAt)return true;if(me===con||me===norm(r.measurer))return true;
+  if(me==="חגי"&&q.at&&!q.off&&!q.doneAt)return true;if(/מוקפא|מבוטלת/.test(priOf(r)))return false;if(me===con||me===norm(r.measurer))return true;
   if(ins?!ins.includes(me):con)return false;
   return["inprogress","dated","done"].includes(b.st)||!!(r.execDate||r.sentToContractorAt||(r.adminNote||{}).flag||r.workRepAt||r.workDoneAt);}
 const inField=r=>officeRole()?fieldFor(r,fWho):true;
@@ -1044,7 +1046,7 @@ function waBtn(r,sz){const m=mobOf(r.phone),c="btn wa"+(sz?" "+sz:""),l=(sz?"":W
 const doneAt=r=>r.workDoneAt||0;
 /* דווח סיום וחסרים חומרים: "נדרשת השלמה". השרת (hz_full) מעביר ל"הסתיימו" רק הזמנה מלאה, או אחרי אישור של אנה */
 const repAt=r=>doneAt(r)?0:r.workRepAt||0;
-const bDone=r=>!doneAt(r)&&!repAt(r)&&(r.board||{}).st==="done"; // הלוח אומר שההתקנה הסתיימה, גם בלי דיווח מהשטח
+const bDone=r=>!doneAt(r)&&(isConn(r)||!repAt(r)&&((r.board||{}).st==="done"||isInst(r))); // הלוח אומר שההתקנה הסתיימה, גם בלי דיווח מהשטח
 const fSt=r=>doneAt(r)||bDone(r)?"done":repAt(r)?"comp":"all";
 function compMissing(r){const ef=r.entryForm||{},U=isUpg(r),c=curLay(r),rep=k=>(r.reportPhotos||[]).some(p=>p&&p.id&&p.item===k),m=[];
   if(!siteDone(r))m.push(["טופס כניסה לאתר","st2"]);else formLeft(r).forEach(x=>m.push([x,"st2"]));if(mBad(r))m.push(["מספר המונה באתר שונה מההזמנה","st2"]);if(!efPhList(ef,"panelPhotos").length&&!rep("panel"))m.push(["תמונה של לוח החשמל","st2"]);
@@ -1120,9 +1122,9 @@ function pvBlock(r){if(isUpg(r)&&!r.pvFile)return"";const c=(r.pvCandidates||[])
   if(c.length>1&&!r.pvChoiceAt)return `<p class="note" style="margin:10px 0 0"><b>${c.length} אישורי PV לתיק.</b> המשרד עוד לא בחר איזה מהם קובע.</p>${c.map(x=>`<div class="linkrow">${fileLink(x.file,"PV "+(x.ref||""))}</div>`).join("")}`;
   return `<div class="linkrow">${r.pvFile?fileLink(r.pvFile,"אישור PV"):`<span class="tag">${r.pvApproved?"PV אושר, הקובץ עוד לא צורף":"אין עדיין אישור PV"}</span>`}</div>`;}
 function fieldCard(r){
-  const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),p=repAt(r),fs=finState(r),L=curLay(r),c=d?"var(--ok)":p?"var(--g3)":siteDone(r)||L?"var(--g2)":"var(--sun)";
+  const nav=wazeUrl(r),tel=telHref(r.phone),d=doneAt(r),p=bDone(r)?0:repAt(r),fs=finState(r),L=curLay(r),c=d?"var(--ok)":p?"var(--g3)":siteDone(r)||L?"var(--g2)":"var(--sun)";
   const noTel=!tel&&!d&&!p;
-  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)} ${clsBadge(r)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:bDone(r)?'<span class="chip" style="--c:var(--ok)">הסתיימה לפי הלוח</span>':p?`<span class="chip" style="--c:${c}">${fs==="wait"?"ממתין לאנה":"נדרשת השלמה"}</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
+  return `<article class="card fcard ${noTel?"notel":""}" style="--c:${c}" ${noTel?`data-notel="${esc(r.id)}"`:""}><div class="top"><div><h3 class="name">${esc(r.name)} ${clsBadge(r)}</h3>${contactLines(r,nav,tel)}</div>${d?`<span class="chip" style="--c:${c}">נשלח למשרד</span>`:bDone(r)?`<span class="chip" style="--c:var(--ok)">${isConn(r)?"חובר"+(connAt(r)?" "+fmtIso(connAt(r)):""):isInst(r)&&(r.board||{}).st!=="done"?"הסתיימה לפי פריוריטי":"הסתיימה לפי הלוח"}</span>`:p?`<span class="chip" style="--c:${c}">${fs==="wait"?"ממתין לאנה":"נדרשת השלמה"}</span>`:`<button class="neon" type="button" data-open="${esc(r.id)}"><i aria-hidden="true"></i>${siteDone(r)||L?"בעבודה":"לביצוע"}</button>`}</div>
     ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}${FD[r.id]&&FD[r.id].pending?`<p class="hint" style="margin:0;color:var(--bad)">⏳ סימונים שמורים בטלפון ממתינים לקליטה</p>`:""}
     ${p?`<div class="cmis"><b>חסר:</b> ${esc(compMissing(r).map(x=>x[0]).join(", ")||"הכול הושלם, ממתין לעדכון")}${fs==="no"?`<br><b>אנה:</b> ${esc(r.finAsk.note||"הסיום לא אושר, צריך להשלים")}`:fs==="wait"?`<br><b>הבקשה שלך:</b> ${esc(r.finAsk.reason)}`:""}</div>`:""}
     ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}${picks(r).length&&!d&&pkMine(r)?`<span class="tag ok">🚚 ציוד: ${esc(picks(r).map(p=>p.wh).filter(Boolean)[0]||"מוכן למשיכה")}</span>`:""}${reqOpen(r)&&isHagai()?'<span class="tag miss">📄 המשרד מבקש מסמכים</span>':""}${!d&&FM.rad&&myPos?`<span class="tag">${posOf(r)?kmT(kmOf(myPos,posOf(r)))+" ק״מ ממך":"מיקום לא ידוע"}</span>`:""}</div>`:""}
