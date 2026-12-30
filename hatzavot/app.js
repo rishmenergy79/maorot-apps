@@ -11,6 +11,7 @@ const STAGES=[
  {k:"scheduled",l:"נקבע ביצוע",c:"var(--g6)"},
  {k:"installed",l:"הותקן",c:"var(--ok)"},
  {k:"done",l:"חזר מהשטח",c:"var(--ok)"},
+ {k:"connected",l:"חובר",c:"var(--ok)"},
  {k:"incomplete",l:"חסר בתיק",c:"var(--g4)"},
  {k:"pool",l:"מאגר – טרם שובץ",c:"var(--g1)"}];
 const SC=Object.fromEntries(STAGES.map(s=>[s.k,s]));
@@ -75,7 +76,12 @@ async function myName(){try{const ps=me&&me.id&&window.__user?await window.__use
 const LAMP='<span class="lamp" title="מוכן להעברה לקבלן" aria-label="מוכן להעברה לקבלן"></span>';
 // תיק שנקלט מדוח הרישוי של פריוריטי נשאר במאגר עד שכל חומרי "מוכן לקבלן" קיימים בו (המשימה המתוזמנת משלימה אותם מפריוריטי), או עד שמשבצים אותו בלוח ההתקנות / מעבירים אותו לקבלן
 const inPool=r=>{if(!r.importedFrom||r.sentToContractorAt||r.execDate||r.workDoneAt||isAp(r))return false;return !!readyMissing(r).length&&!boardOf(r).length;};
+/* פריוריטי בתוך התיק. pri {st,upd} נכתב בכל בוקר מהדוח של כל ההזמנות (pri_status.py), ותאריך החיבור מ"ת.חיבור מונים": בשורה בלוח, או priConn בתיק שאינו בלוח */
+const priOf=r=>(r.pri||{}).st||(boardOf(r).map(i=>i.priSt||{}).find(p=>p.st&&p.so===r.soNumber)||{}).st||"";
+const connAt=r=>(r.priConn||{}).at||boardOf(r).map(i=>i.meterConnAt||"").sort().pop()||"";
+const isConn=r=>priOf(r)==="מחובר"||!!(connAt(r)&&connAt(r)<=iso(new Date())&&boardSt(r)!=="inprogress");
 function stage(r){
+  if(isConn(r))return"connected";
   if(r.workDoneAt)return"done";
   const B=boardSt(r);
   if(B==="done")return"installed";
@@ -96,11 +102,11 @@ const DAY=864e5;
 const begun=r=>["inprogress","done"].includes(boardSt(r));
 const STEPS=[
  [r=>r.pvApproved||isUpg(r),r=>r.pvApproved?"PV אושר":isUpg(r)?"שדרוג – ללא PV":"ממתין ל-PV"],
- [r=>r.sentToContractorAt||isReady(r)||isAp(r)||begun(r),()=>"מוכן לקבלן"],
- [r=>r.sentToContractorAt||lays(r).length||isAp(r),r=>r.sentToContractorAt||lays(r).length?"הועבר להצבה":isAp(r)?"בוצעה הצבה":"בהצבה"],
- [r=>isAp(r),()=>"הצבה אושרה"],
- [r=>r.execDate||["scheduled","installed"].includes(stage(r)),r=>stage(r)==="approved"?"מוכן להתקנה":"נקבע ביצוע"],
- [r=>r.workDoneAt||stage(r)==="installed",()=>"העבודה הסתיימה"]];
+ [r=>r.sentToContractorAt||isReady(r)||isAp(r)||begun(r)||isConn(r),()=>"מוכן לקבלן"],
+ [r=>r.sentToContractorAt||lays(r).length||isAp(r)||begun(r)||isConn(r),r=>begun(r)||isConn(r)?"הועבר לביצוע":r.sentToContractorAt||lays(r).length?"הועבר להצבה":isAp(r)?"בוצעה הצבה":"בהצבה"],
+ [r=>isAp(r)||begun(r)||isConn(r),r=>isAp(r)||!(begun(r)||isConn(r))?"הצבה אושרה":"שלב ההצבה עבר"],
+ [r=>r.execDate||["scheduled","installed","connected"].includes(stage(r)),r=>stage(r)==="approved"?"מוכן להתקנה":"נקבע ביצוע"],
+ [r=>r.workDoneAt||["installed","connected"].includes(stage(r)),r=>isConn(r)?"חובר"+(connAt(r)?" "+fmtIso(connAt(r)):""):"העבודה הסתיימה"]];
 // from the approval on, the step to handle is the installation, even when an early one (PV) is still open
 function stepsHtml(r,small){const D=STEPS.map(([f])=>!!f(r)),ap=stage(r)==="approved",nx=ap?4:D.indexOf(false);return `<div class="steps${small?" sm":""}">${STEPS.map(([,l],i)=>`<span class="${D[i]?"ok":i===nx||(ap&&!i)?"now":""}">${D[i]?"✓ ":""}${l(r)}</span>`).join("")}</div>`;}
 // של מי העבודה: אותו כלל כמו hz_client_visible בשרת. לשטח השרת כבר שולח רק את שלו; במשרד הפאנל מציג מה שכל אחד מהם רואה
@@ -180,7 +186,7 @@ function openPush(){const old=nSeen;nSeen=new Set(notifs.map(n=>n.id));if(!old||
 const nRead=n=>!!(n.read||me&&n["rd_"+me.id]),bellOff=()=>!!(me&&settings["bellOff_"+me.id]);
 function renderPipe(){reqBar();if(isOffice()&&stageF==="comp")stageF="all";
   const cnt={};STAGES.forEach(s=>cnt[s.k]=0);
-  rows.forEach(r=>{const s=stage(r);cnt[s]++;if(s!=="pool"&&missing(r).length)cnt.incomplete++;});
+  rows.forEach(r=>{const s=stage(r);cnt[s]++;if(s!=="pool"&&s!=="connected"&&missing(r).length)cnt.incomplete++;});
   if(!isOffice()){const o=fPick(rows.filter(r=>inField(r))),n=k=>o.filter(r=>fSt(r)===k).length;if(!["done","comp"].includes(stageF))stageF="all";
     $("pipe").innerHTML=`<div class="seg fseg" role="group" aria-label="סינון תיקים">${[["all","לביצוע",n("all")],["comp","נדרשת השלמה",n("comp")],["done","הסתיימו",n("done")]].map(([k,l,c])=>`<button type="button" data-fseg="${k}" aria-pressed="${stageF===k}">${l} (${c})</button>`).join("")}</div>`;
     $("bellN").hidden=true;$("bellBtn").hidden=true;return;}
@@ -216,6 +222,7 @@ function renderAlerts(){
   rows.filter(r=>r.meterAsk&&r.meterAsk.at&&!r.meterAsk.doneAt).sort((a,b)=>b.meterAsk.at-a.meterAsk.at).forEach(r=>{const m=r.meterAsk;A.push({r,c:"var(--bad)",t:`מונה שונה באתר – ${r.name}`,s:`באתר ${m.site} · בהזמנה ${m.order||r.meterNumber||"אין"} · ${m.byName||"השטח"} ${fmtD(m.at)}`,b:`${W()?`<button class="btn sm primary" type="button" data-meterfix="site" data-cid="${esc(r.id)}">המונה באתר נכון – לעדכן בתיק</button><button class="btn sm" type="button" data-meterfix="order" data-cid="${esc(r.id)}">המונה שבהזמנה נכון</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>repAt(r)&&finState(r)==="wait").sort((a,b)=>b.finAsk.at-a.finAsk.at).forEach(r=>A.push({r,c:"var(--g3)",t:`בקשה לסיום בלי השלמה – ${r.name}`,s:`${r.finAsk.byName||"השטח"} ${fmtD(r.finAsk.at)}: "${r.finAsk.reason}" · חסר: ${compMissing(r).map(x=>x[0]).join(", ")}`,b:`${canFin()?`<button class="btn sm ok" type="button" data-finok="${esc(r.id)}">אישור הסיום</button><button class="btn sm danger" type="button" data-finno="${esc(r.id)}">לא, להשלים</button>`:'<span class="hint">האישור של אנה</span>'}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   notifs.filter(n=>n.type==="waItem"&&n.item&&!n.doneAt).sort((a,b)=>b.at-a.at).forEach(n=>A.push({c:"var(--g4)",t:`${n.item.k==="layout"?"הצבה מאושרת":"תעודת ציוד"} מהקבוצה בלי תיק – ${n.who||"שם לא ברור"}`,s:n.text,b:W()?`<button class="btn sm primary" type="button" data-waas="${esc(n.id)}">שיוך לתיק</button>`:""}));
+  {const G=priGaps(),n=Object.values(G).reduce((s,x)=>s+x.length,0);if(n)A.push({c:"var(--bad)",t:`${n} פערים בין האפליקציה לפריוריטי`,s:PG.filter(([k])=>G[k]).map(([k,l])=>`${l}: ${G[k].length}`).join(" · "),b:'<button class="btn sm primary" type="button" data-prigaps>לרשימה</button>'});}
   dupList().forEach(([a,b,w])=>A.push({c:"var(--bad)",t:`אולי כפילות בלוח – ${a.name}`,s:`${w} · ${a.name}: ${[a.date?fmtIso(a.date):"בלי תאריך",iKw(a)&&iKw(a)+" קו״ט"].filter(Boolean).join(", ")} | ${b.name}: ${[b.date?fmtIso(b.date):"בלי תאריך",iKw(b)&&iKw(b)+" קו״ט"].filter(Boolean).join(", ")}`,b:W()?`<button class="btn sm primary" type="button" data-dupyes="${esc(a.id)}|${esc(b.id)}">אותה התקנה – לאחד</button><button class="btn sm" type="button" data-dupno="${esc(a.id)}|${esc(b.id)}">לא, שתי התקנות</button><button class="btn sm" type="button" data-inst="${esc(a.id)}">פתיחה</button>`:""}));
   rows.filter(r=>picks(r).length&&!doneAt(r)).forEach(r=>{const i=pkOpen(r);if(i.length)A.push({r,c:"var(--bad)",t:`ציוד לא תואם – ${r.name}`,s:i.join(" · "),b:`${W()?`<button class="btn sm" type="button" data-pkok="${esc(r.id)}">בדקתי, תקין</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>r.fieldDate&&!doneAt(r)&&["none","many"].includes(r.fieldDateBoard)&&!boardOf(r).some(i=>i.date===r.fieldDate)&&r.execDate===r.fieldDate).forEach(r=>A.push({r,c:"var(--g2)",t:`${r.fieldDateBy||"השטח"} נכנס ב-${fmtIso(r.fieldDate)} – ${r.name}`,s:r.fieldDateBoard==="many"?"יש כמה התקנות בלוח לתיק הזה, צריך לבחור לאיזו לרשום את התאריך":boardOf(r).length?"ההתקנה שבלוח כבר מסומנת כהסתיימה, ולכן התאריך לא נרשם בה":"ההזמנה עוד לא בלוח ההתקנות",b:`${W()?`<button class="btn sm primary" type="button" data-fileinst="${esc(r.id)}">${boardOf(r).length?"פתיחת ההתקנה":"שיבוץ בלוח"}</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
@@ -581,6 +588,17 @@ function simInst(r){const T=simN(r.name),kw=+r.dcKw||0;if(!T.length)return[];
 function simBox(r,S){mini(`<div class="shead"><h2>זו אולי אותה התקנה</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b>${r.dcKw?` · ${esc(r.dcKw)} קו״ט`:""}</p><p class="hint">בלוח כבר יש ${S.length===1?"שורה דומה":"שורות דומות"} בלי תיק. חיבור לשורה קיימת מונע רישום כפול.</p>${S.map(({i,k})=>`<button type="button" class="simb" data-simlink="${esc(i.id)}" data-cid="${esc(r.id)}"><b>${esc(i.name)}</b><span>${[i.date?fmtIso(i.date):"בלי תאריך",i.kw&&i.kw+" קו״ט"+(k?" – אותו הספק":""),(ISC[i.status]||ISC.planned).l,i.installer].filter(Boolean).map(esc).join(" · ")}</span></button>`).join("")}<div class="actions"><span></span><button class="btn sm" type="button" data-fileinst="${esc(r.id)}" data-sure="1">לא, זו התקנה נוספת</button></div>`,"var(--g3)");}
 document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-simlink]");if(!b||!W()||!isOffice())return;const i=installs.find(x=>x.id===b.dataset.simlink),r=rows.find(x=>x.id===b.dataset.cid);if(!i||!r)return;b.disabled=true;
   try{await db.collection("installs").doc(i.id).update({clientId:r.id,...(!i.date&&r.execDate?{date:r.execDate,month:r.execDate.slice(0,7)}:{}),updatedAt:now(),updatedBy:me&&me.id||null});await HZ.pull().catch(()=>{});say2("השורה חוברה לתיק");showInstall(i.id);}catch(er){logErr(why(er),"link install");toast("החיבור לא נשמר, נסו שוב");b.disabled=false;}});
+/* ---------- בדיקה מול פריוריטי ---------- */
+let priSync={};
+function priTag(r){const p=priOf(r),c=connAt(r),k=isConn(r);if(!p&&!c)return"";
+  return k&&p!=="מחובר"?`<span class="tag miss">חובר ${fmtIso(c)}, ובפריוריטי עדיין "${esc(p||"לא ידוע")}"</span>`:`<span class="tag ${k?"ok":""}"><i>סטטוס בפריוריטי:</i> ${esc(p||"לא ידוע")}</span>${c&&!k?`<span class="tag"><i>חיבור מונים:</i> ${fmtIso(c)}</span>`:""}`;}
+const PRK={"PV לא שולם":0,"PV שולם":1,"מוכנות כספית":2,"מאושרת לבצוע":3,"מאושרת לביצוע":3,"התקנה":4,"סיום התקנה":5,"מחובר":6};
+const PG=[["notClosed","חובר, ובפריוריטי עוד לא נסגר","לעדכן בפריוריטי לסטטוס \"מחובר\""],["notBoard","בהתקנה או הסתיים בפריוריטי, ואין שורה בלוח","לפתוח שורה בלוח, או לתקן את הסטטוס בפריוריטי"],["ahead","בלוח מתקדם יותר מאשר בפריוריטי","לקדם את הסטטוס בפריוריטי"],["behind","בפריוריטי הסתיים, ובלוח עדיין לא","לבדוק ולסגור בלוח"],["stop","מוקפא או מבוטל בפריוריטי, והתיק פעיל","להסיר את התיק, או להחזיר את ההזמנה בפריוריטי"],["noSo","בלי מספר הזמנה, ולכן אי אפשר לבדוק","להוסיף מספר הזמנה לתיק"]];
+function priGap(r){const p=priOf(r),b=boardSt(r),n=PRK[p];if(!r.soNumber)return"noSo";if(!p)return"";if(isConn(r))return p==="מחובר"?"":"notClosed";
+  if(/מוקפא|מבוטלת/.test(p))return"stop";if(n===undefined)return"";if(n>=4&&!b)return"notBoard";if(n>=5&&b!=="done")return"behind";if(b==="done"&&n<5||b==="inprogress"&&n<4)return"ahead";return"";}
+const priGaps=()=>{const o={};rows.forEach(r=>{const g=priGap(r);if(g)(o[g]=o[g]||[]).push(r);});return o;};
+function showGaps(){const G=priGaps(),t=priSync.at;mini(`<div class="shead"><h2>בדיקה מול פריוריטי</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p class="hint" ${t&&now()-t>2*DAY?'style="color:var(--bad)"':""}>${t?`הסטטוסים נקראו מפריוריטי ב-${fmtD(t)} ${new Date(t).toTimeString().slice(0,5)}. מתעדכן בכל יום עבודה בבוקר.${now()-t>2*DAY?" הקריאה מתעכבת.":""}`:"הסטטוסים עוד לא נקראו מפריוריטי."}</p>${PG.filter(([k])=>G[k]).map(([k,l,f],i)=>`<details class="insd" ${i<2?"open":""}><summary>${l} (${G[k].length})</summary><p class="hint">${f}</p>${G[k].map(r=>`<button type="button" class="simb" data-open="${esc(r.id)}" data-closemini><b>${esc(r.name||"ללא שם")}</b><span>${[r.soNumber,priOf(r)&&"בפריוריטי: "+priOf(r),connAt(r)&&"חיבור מונים "+fmtIso(connAt(r)),boardOf(r)[0]&&"בלוח: "+(ISC[boardOf(r)[0].status]||ISC.planned).l].filter(Boolean).map(esc).join(" · ")}</span></button>`).join("")}</details>`).join("")||"<p>אין פערים. כל התיקים תואמים לפריוריטי.</p>"}`,"var(--g2)");}
+document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("[data-prigaps]")&&isOffice())showGaps();});
 /* ---------- כפילויות בלוח ---------- */
 // שתי שורות הן כנראה אותה התקנה: אותו תיק או אותו מספר הזמנה, או שם דומה עם אותו הספק. לשתיהן מספרי הזמנה שונים – לא כפילות. שורה פתוחה אחת לפחות
 const DSKIP=new Set(["מסלול","ירוק","חיובית","חלקית","מתחם","חלקה","משק","תוספת","אגירה","סככה","סככת","סכבה","גג","בעמ","בטון","רעפים","אסכורית","מושב","קיבוץ"]);
@@ -655,8 +673,8 @@ function renderList(){if(isOffice()&&stageF==="comp")stageF="all";
   if(!isOffice()&&!words.length)vis=vis.filter(inField);
   if(isOffice()&&upF)vis=vis.filter(r=>isUpg(r)===(upF==="only"));
   if(isOffice()&&clsF!=="all")vis=vis.filter(r=>(clsOf(r).v||"none")===clsF);
-  if(words.length){}else if(!isOffice())vis=vis.filter(r=>fSt(r)===stageF);else if(stageF==="incomplete")vis=vis.filter(r=>stage(r)!=="pool"&&missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
-  const ord={ready:0,approved:1,layout:2,scheduled:3,new:4,installed:5,done:6,pool:7};
+  if(words.length){}else if(!isOffice())vis=vis.filter(r=>fSt(r)===stageF);else if(stageF==="incomplete")vis=vis.filter(r=>!["pool","connected"].includes(stage(r))&&missing(r).length);else if(stageF!=="all")vis=vis.filter(r=>stage(r)===stageF);
+  const ord={ready:0,approved:1,layout:2,scheduled:3,new:4,installed:5,done:6,connected:7,pool:8};
   const wr=r=>r.installWhen==="now"?0:r.installWhen==="future"?2:1;
   if(!isOffice())vis.sort((a,b)=>wr(a)-wr(b)||String(a.execDate||"9999").localeCompare(String(b.execDate||"9999"))||(+b.order||0)-(+a.order||0));else
   vis.sort((a,b)=>(ord[stage(a)]-ord[stage(b)])||((+b.order||0)-(+a.order||0)));
@@ -677,17 +695,17 @@ function renderList(){if(isOffice()&&stageF==="comp")stageF="all";
       <div class="top"><div><h3 class="name">${isReady(r)?LAMP:""}${esc(r.name)} ${clsBadge(r)}${agentTag(r)}</h3><div class="addr">${esc(r.address||"כתובת לא צוינה")}</div></div><span class="chip" style="--c:${s.c}">${s.l}</span></div>
       <div class="meta">
         ${isUpg(r)&&!r.pvApproved?`<span class="tag ok">שדרוג – ללא PV ומונה</span>`:`<span class="tag ${r.pvApproved?"ok":""}">${r.pvApproved?"✓ PV מאושר":"PV: ממתין"}</span>`}${r.soNumber?`<span class="tag"><i>פריוריטי:</i> ${esc(r.soNumber)}</span>`:(isOffice()?`<span class="tag miss">אין מס׳ הזמנה בפריוריטי</span>`:"")}
-        ${r.meterNumber?`<span class="tag"><i>מונה:</i> ${esc(r.meterNumber)}</span>`:""}
+        ${isOffice()?priTag(r):""}${r.meterNumber?`<span class="tag"><i>מונה:</i> ${esc(r.meterNumber)}</span>`:""}
         ${r.acKw?`<span class="tag"><i>AC:</i> ${esc(r.acKw)} קו"ט</span>`:""}
         ${r.inverter?`<span class="tag"><i>ממיר:</i> ${esc(r.inverter)}</span>`:""}
         ${L?`<span class="tag ${L.status==="approved"?"ok":""}">הצבה v${lays(r).length}${L.status==="approved"?" ✓":""}</span>`:""}
         ${r.execDate?`<span class="tag ok">ביצוע ${fmtIso(r.execDate)}</span>`:""}${repAt(r)?`<span class="tag miss">השטח סיים, נדרשת השלמה: ${esc(compMissing(r).map(x=>x[0]).join(", "))}</span>`:""}
         ${isReady(r)?`<span class="tag ok">מוכן להעברה לקבלן</span>`:""}
-        ${isOffice()&&(r.pvApproved||isUpg(r))&&!r.sentToContractorAt&&!isReady(r)&&!isAp(r)&&!begun(r)?`<span class="tag miss">חסר להעברה: ${esc(readyMissing(r).join(", "))}</span>`:""}
+        ${isOffice()&&(r.pvApproved||isUpg(r))&&!r.sentToContractorAt&&!isReady(r)&&!isAp(r)&&!begun(r)&&!isConn(r)?`<span class="tag miss">חסר להעברה: ${esc(readyMissing(r).join(", "))}</span>`:""}
         ${r.sentToContractorAt?`<span class="tag ok">הועבר לקבלן ${fmtD(r.sentToContractorAt)}${r.contractor?" · "+esc(r.contractor):""}</span>`:""}
         ${isOffice()&&m.length&&!r.pvApproved&&!isUpg(r)?`<span class="tag miss">חסר: ${esc(m.join(", "))}</span>`:""}
       </div>
-      ${whenBtns(r)}
+      ${stage(r)==="connected"||stage(r)==="installed"?"":whenBtns(r)}
       ${stepsHtml(r,true)}
       ${oldStepsHtml(r,W(),true)}
       <div class="foot"><button class="btn sm blue" type="button" data-open="${esc(r.id)}">פתיחת תיק</button>
@@ -773,7 +791,7 @@ function renderFile(){
   if(!r){$("fileDlg").hidden=true;openId=null;return;}
   if(!isOffice()){renderField(r);return;}
   const st=stage(r),s=SC[st],w=W(),off=isOffice();
-  const order=["new","ready","layout","approved","scheduled","installed","done"],ci=order.indexOf(st);
+  const order=["new","ready","layout","approved","scheduled","installed","done","connected"],ci=order.indexOf(st);
   const L=lays(r),P=r.preRoof||{},items=P.items||{};
   const map=mapUrl(r),nav=wazeUrl(r),EF=r.entryForm||{};
   $("fileSheet").style.setProperty("--c",s.c);
@@ -2341,6 +2359,7 @@ function begin(){
   on(db.collection("clients").orderBy("order"),s=>{allRows=all(s).map(pvFix);rows=allRows.filter(r=>!r.removedAt);$("loadNote").hidden=true;renderSoon("clients");if(wantOpen&&rows.some(r=>r.id===wantOpen)){const w=wantOpen;wantOpen=null;openFile(w);}autoMatch();setTimeout(()=>{merkazQueue();constructorQueue();fdRetry();},2500);});
   if(officeRole()){
     on(db.doc("settings/main"),s=>{settings=s.exists?{...s.data()}:{};renderPipe();});
+    on(db.doc("settings/priSync"),s=>{priSync=s.exists?{...s.data()}:{};});
     on(db.doc("settings/priClose"),s=>{priClose=s.exists?{...s.data()}:{};if(isOffice())renderClose();});
     on(db.collection("pvInbox"),s=>{inbox=all(s);renderSoon("inbox");autoMatch();});
     setTimeout(()=>{if(role)loadXl();},3000);xLoop();
