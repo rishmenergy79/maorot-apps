@@ -832,7 +832,7 @@ function renderFile(){
   if(r.removedAt){const F=$("fileSheet");F.querySelectorAll("input,select,textarea,button:not([data-close]):not([data-photo]):not([data-docview]):not([data-bid])").forEach(e=>{e.disabled=true;});
     F.querySelector(".shead").insertAdjacentHTML("afterend",`<div class="folr" style="margin:8px 0"><b>התיק הוסר מהרשימה</b><small>${fmtD(r.removedAt)}${r.removedByName?" · "+esc(r.removedByName):""}${r.removedReason?" · "+esc(r.removedReason):""} · מוצג לצפייה בלבד</small>${w?`<span class="yn2"><button type="button" class="okb" data-unrm="${esc(r.id)}">החזרת התיק</button></span>`:""}</div>`);}
 }
-function openFile(id,jump){openId=id;fEditLay=false;fLayFile=null;fLay={};watchEfLog(id);$("fileDlg").hidden=false;renderFile();$("fileSheet").scrollTop=0;if(jump){const el=$("sec-"+jump);if(el)el.scrollIntoView({block:"start"});}}
+function openFile(id,jump){openId=id;fAsk="";fEditLay=false;fLayFile=null;fLay={};watchEfLog(id);$("fileDlg").hidden=false;renderFile();$("fileSheet").scrollTop=0;if(jump){const el=$("sec-"+jump);if(el)el.scrollIntoView({block:"start"});}}
 function closeFile(){$("fileDlg").hidden=true;openId=null;}
 
 
@@ -951,7 +951,7 @@ const mState=(r,v)=>!mNorm(v)?"":!mNorm(r.meterNumber)?"unk":mNorm(v)===mNorm(r.
 function mInfo(r,v){const s=mState(r,v),a=r.meterAsk||{},same=a.at&&mNorm(a.site)===mNorm(v);
   if(s==="ok")return'<span class="mt ok">✓ זהה למונה שבהזמנה</span>';if(s==="unk")return'<span class="mt">אין בהזמנה מספר מונה להשוואה</span>';
   if(s!=="bad")return chkPhotos(r,"meter").length?'<span class="mt">צולם, ולא הוקלד מספר – ההשוואה להזמנה לא נעשתה</span>':"";
-  return`<span class="mt bad">✕ שונה מהמונה שבהזמנה (<bdi dir="ltr">${esc(r.meterNumber)}</bdi>)</span>${same&&!a.doneAt?`<span class="mt wait">נשלח לבירור במשרד ${fmtD(a.at)}</span>`:same&&a.result==="order"?'<span class="mt wait">המשרד בדק: המונה שבהזמנה הוא הנכון. לבדוק שוב באתר</span>':W()?'<button class="btn danger sm" type="button" data-meterask>שלח לבירור במשרד</button>':""}`;}
+  return`<span class="mt bad">✕ שונה מהמונה שבהזמנה (<bdi dir="ltr">${esc(r.meterNumber)}</bdi>)</span>${same&&!a.doneAt?`<span class="mt wait">נשלח לבירור במשרד ${fmtD(a.at)}</span>`:same&&a.result==="order"?'<span class="mt wait">המשרד בדק: המונה שבהזמנה הוא הנכון. לבדוק שוב באתר</span>':W()?'<span class="mt wait">אפשר להמשיך ולדווח. הבירור יישלח למשרד עם הדיווח</span><button class="btn sm" type="button" data-meterask>שליחה לבירור עכשיו</button>':""}`;}
 function mDraw(r,v){const i=document.querySelector('[data-fef="siteMeter"]'),b=$("mBox");if(i){const s=mState(r,v);i.classList.toggle("mok",s==="ok");i.classList.toggle("mbad",s==="bad");}if(b)b.innerHTML=mInfo(r,v);}
 document.addEventListener("input",e=>{const i=e.target.closest&&e.target.closest('[data-fef="siteMeter"]');if(!i||!openId)return;const r=rows.find(x=>x.id===openId);if(r)mDraw(r,i.value);});
 document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;
@@ -973,9 +973,16 @@ const doneAt=r=>r.workDoneAt||0;
 const repAt=r=>doneAt(r)?0:r.workRepAt||0;
 const fSt=r=>doneAt(r)?"done":repAt(r)?"comp":"all";
 function compMissing(r){const ef=r.entryForm||{},U=isUpg(r),c=curLay(r),rep=k=>(r.reportPhotos||[]).some(p=>p&&p.id&&p.item===k),m=[];
-  if(!siteDone(r))m.push(["טופס כניסה לאתר","st2"]);if(!efPhList(ef,"panelPhotos").length&&!rep("panel"))m.push(["תמונה של לוח החשמל","st2"]);
+  if(!siteDone(r))m.push(["טופס כניסה לאתר","st2"]);else formLeft(r).forEach(x=>m.push([x,"st2"]));if(mBad(r))m.push(["מספר המונה באתר שונה מההזמנה","st2"]);if(!efPhList(ef,"panelPhotos").length&&!rep("panel"))m.push(["תמונה של לוח החשמל","st2"]);
   if(!U&&!efPhList(ef,"meterPhoto").length&&!rep("meter"))m.push(["תמונה של המונה","st2"]);if(!U&&needProd(r,ef)&&!efPhList(ef,"prodMeterPhoto").length)m.push(["תמונה של מיקום מונה הייצור","st2"]);
-  if(!c||!c.file||!c.file.id)m.push(["קובץ הצבה","st3"]);if(!c||c.status!=="approved")m.push(["אישור הלקוח להצבה","st3"]);return m;}
+  if(!c||!c.file||!c.file.id)m.push(["קובץ הצבה","st3"]);else if(layLeft(c).length)m.push(["פרטי ההצבה: "+layLeft(c).join(", "),"st3"]);if(!c||c.status!=="approved")m.push(["אישור הלקוח להצבה","st3"]);return m;}
+/* שדה חסר או לא תואם לא עוצר דיווח. טופס או הצבה שנשלחו חלקיים מסומנים partial, וההזמנה לא תעבור ל"הסתיימו" עד שיושלמו (גם בשרת, hz_full) */
+const formLeft=r=>(r.entryForm||{}).partial?siteMissing(r).filter(x=>!/^מונה באתר/.test(x)):[];
+const layLeft=c=>c&&c.partial?[["panelType","סוג פאנל"],["panels","מספר פאנלים"]].filter(([k])=>!c[k]).map(x=>x[1]):[];
+const mBad=r=>mState(r,efNow(r).siteMeter)==="bad";
+// מונה שונה: הבירור נשלח למשרד לבד עם הדיווח, פעם אחת לכל מספר
+function meterUp(r){const v=String(efNow(r).siteMeter||"").trim().slice(0,40),a=r.meterAsk||{};return mBad(r)&&!(a.at&&mNorm(a.site)===mNorm(v))?{meterAsk:{site:v,at:now(),byName:myNm||"",order:r.meterNumber||""}}:{};}
+const meterSay=(id,r,u)=>u.meterAsk?notify("meter_"+id+"_"+now(),{type:"meter",to:"anna",clientId:id,text:`מונה שונה באתר – ${r.name||""}: באתר ${u.meterAsk.site}, בהזמנה ${r.meterNumber}`}):null;
 const canFin=()=>W()&&(role==="manager"||/^אנה/.test(myNm||""));
 function finState(r){const a=r.finAsk;return!a?"":a.result==="no"?"no":a.result==="ok"?"ok":"wait";}
 // "בקשה לסיום בלי השלמה" (השטח) והתשובה של אנה (המשרד)
@@ -1044,7 +1051,8 @@ function fieldCard(r){
     ${d?`<p class="hint" style="margin:0">התיק נשאר אצלך ואפשר לעדכן אותו.</p>`:""}${FD[r.id]&&FD[r.id].pending?`<p class="hint" style="margin:0;color:var(--bad)">⏳ סימונים שמורים בטלפון ממתינים לקליטה</p>`:""}
     ${p?`<div class="cmis"><b>חסר:</b> ${esc(compMissing(r).map(x=>x[0]).join(", ")||"הכול הושלם, ממתין לעדכון")}${fs==="no"?`<br><b>אנה:</b> ${esc(r.finAsk.note||"הסיום לא אושר, צריך להשלים")}`:fs==="wait"?`<br><b>הבקשה שלך:</b> ${esc(r.finAsk.reason)}`:""}</div>`:""}
     ${!d||r.execDate||isUpg(r)||r.installWhen?`<div class="meta">${whenField(r)}${noTel?`<span class="tag">${r.contactReqAt?"ביקשת מספר נייד "+fmtD(r.contactReqAt):"חסר מספר נייד"}</span>`:""}${r.execDate?`<span class="tag"><i>תאריך ביצוע:</i> ${fmtIso(r.execDate)}</span>`:""}${isUpg(r)?'<span class="tag">שדרוג</span>':""}${picks(r).length&&!d&&pkMine(r)?`<span class="tag ok">🚚 ציוד: ${esc(picks(r).map(p=>p.wh).filter(Boolean)[0]||"מוכן למשיכה")}</span>`:""}${reqOpen(r)&&isHagai()?'<span class="tag miss">📄 המשרד מבקש מסמכים</span>':""}${!d&&FM.rad&&myPos?`<span class="tag">${posOf(r)?kmT(kmOf(myPos,posOf(r)))+" ק״מ ממך":"מיקום לא ידוע"}</span>`:""}</div>`:""}
-    <div class="steps sm">${[["טופס כניסה",siteDone(r)],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d||p]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
+    ${!d&&!p&&siteDone(r)&&(formLeft(r).length||mBad(r))?`<p class="hint" style="margin:0;color:var(--warnT,#b45309)"><b>להשלים בטופס:</b> ${esc([...formLeft(r),...(mBad(r)?["מונה שונה מההזמנה"]:[])].join(", "))}</p>`:""}
+    <div class="steps sm">${[["טופס כניסה",siteDone(r)&&!formLeft(r).length],["הצבה אושרה",(L||{}).status==="approved"],["העבודה הסתיימה",d||p]].map(([l,o])=>`<span class="${o?"ok":""}">${o?"✓ ":""}${l}</span>`).join("")}</div>
     <div class="f2 fc2"><button class="btn primary" type="button" data-open="${esc(r.id)}">${p?"השלמת החסר":"ביצוע דיווח"}</button>
       ${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} ניווט</a>`:`<button class="btn" type="button" disabled>${ICO.nav} אין כתובת</button>`}
       ${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:`<button class="btn" type="button" ${d?"disabled":`data-notelb="${esc(r.id)}"`}>${ICO.tel} אין מספר</button>`}${waBtn(r)}${p&&W()&&fs!=="wait"?`<button class="btn full" type="button" data-finask="${esc(r.id)}">בקשה לסיום בלי השלמה</button>`:enterBtn(r)?enterBtn(r).replace('class="btn"','class="btn full"'):""}</div></article>`;
@@ -1074,7 +1082,7 @@ function renderField(r){
   const thumbs=ps=>ps.map(p=>`<a class="th" href="#" data-bhref="${esc(p.id)}" target="_blank" rel="noopener" ${bidAttr({...p,type:"image/jpeg"},"תמונה")}><img data-bsrc="${esc(p.id)}" alt="" loading="lazy"></a>`).join("");
   const cam=(k,l)=>w?`<button class="addph" type="button" data-fph="${k}" aria-label="הוספת תמונה – ${esc(l)}">${busy["f_"+k]?"מעלה…":"📷 תמונה"}</button>`:"";
   const step=(n,t,chip,c,body,id)=>`<section class="blk fstep ${n===1||c==="var(--ok)"?"okstep":""}" id="${id}"><h3><span class="num">${n===1||c==="var(--ok)"?"✓":n}</span>${t}${chip?`<span class="chip" style="--c:${c}">${chip}</span>`:""}</h3>${body}</section>`;
-  const sd=siteDone(r),showForm=w&&(!L.length||fEditLay),b=cur||{};
+  const sd=siteDone(r),fl=sd?[...formLeft(r),...(mBad(r)?["מספר המונה שונה מההזמנה"]:[])]:[],showForm=w&&(!L.length||fEditLay),b=cur||{};
   $("fileSheet").style.setProperty("--c",d?"var(--ok)":"var(--sun)");
   $("fileSheet").innerHTML=`<div class="shead"><div><h2 id="fTitle">${esc(r.name||"")}</h2><div class="addr">ביצוע דיווח ${whenField(r)}</div></div><button class="btn sm" type="button" data-close>✕ סגירה</button></div>
   ${step(1,"פרטי הלקוח","","",`${r.fieldNote?`<p class="note" style="white-space:pre-wrap"><b>הערה מהמשרד:</b> ${esc(r.fieldNote)}</p>`:""}
@@ -1083,15 +1091,15 @@ function renderField(r){
     <div class="f2">${nav?`<a class="btn" href="${esc(nav)}" target="_blank" rel="noopener">${ICO.nav} וויז</a><a class="btn" href="${esc(pinUrl(r))}" target="_blank" rel="noopener">📌 ${pinName()}${pinApx(r)?'<small>מיקום משוער</small>':""}</a>`:""}${w?`<button class="btn" type="button" data-pinat="${esc(r.id)}">📍 ${geoXY(r.roofGeo)?"עדכון המיקום המדויק":"נעיצת מיקום מדויק"}</button>`:""}${tel?`<a class="btn" href="${tel}">${ICO.tel} חיוג</a>`:""}${waBtn(r)}${enterBtn(r)}</div>${geoXY(r.roofGeo)?'<p class="hint" style="margin:6px 0 0;color:var(--ok)">✓ ננעץ מיקום מדויק, והניווט מוביל אליו</p>':""}
     ${(r.roofPhotos||[]).some(p=>p&&p.id)?`<p class="hint" style="margin:10px 0 4px">תמונות הגג</p><div class="efph">${thumbs(r.roofPhotos.filter(p=>p&&p.id))}</div>`:""}
     ${pvBlock(r)}${merkazBlock(r)}<div class="linkrow">${fileLink(r.measureFile,"מדידה")}</div>`,"st1")}${pkBlock(r)}
-  ${step(2,"טופס כניסה לאתר",sd?"הוגש "+fmtD(r.entryForm.submittedAt):"לא הוגש",sd?"var(--ok)":"var(--g3)",`
-    ${CHECK.map(([k,l])=>`<div class="fchk ${it[k]==="issue"?"bad":""}"><div class="lbl">${l}</div><div class="tri">${[["ok","תקין"],["issue","בעיה"],["na","לא רלוונטי"]].map(([v,t])=>`<button type="button" data-fchk="${k}" data-v="${v}" aria-pressed="${it[k]===v}" ${dis}>${t}</button>`).join("")}</div><div class="efph">${thumbs(chkPhotos(r,k))}${cam(k,l)}</div></div>`).join("")}
+  ${step(2,"טופס כניסה לאתר",sd?(fl.length?"הוגש חלקי ":"הוגש ")+fmtD(r.entryForm.submittedAt):"לא הוגש",sd&&!fl.length?"var(--ok)":"var(--g3)",`
+    ${fl.length?`<div class="cmis"><b>נשאר להשלים:</b> ${esc(fl.join(", "))}</div>`:""}${CHECK.map(([k,l])=>`<div class="fchk ${it[k]==="issue"?"bad":""}"><div class="lbl">${l}</div><div class="tri">${[["ok","תקין"],["issue","בעיה"],["na","לא רלוונטי"]].map(([v,t])=>`<button type="button" data-fchk="${k}" data-v="${v}" aria-pressed="${it[k]===v}" ${dis}>${t}</button>`).join("")}</div><div class="efph">${thumbs(chkPhotos(r,k))}${cam(k,l)}</div></div>`).join("")}
     <div class="grid" style="margin-top:12px">
       <div class="f mwrap"><label class="f">מס׳ מונה באתר${U?" (לא חובה)":""}<input data-fef="siteMeter" class="${({ok:"mok",bad:"mbad"})[mState(r,ef.siteMeter)]||""}" dir="ltr" inputmode="numeric" value="${esc(ef.siteMeter||"")}" ${ro}></label><div id="mBox" role="status">${mInfo(r,ef.siteMeter)}</div><div class="efph">${thumbs(chkPhotos(r,"meter"))}${cam("meter","מונה")}</div></div>
       <div class="f" style="font-size:13px;color:var(--muted)">יש מונה ייצור?<br><span class="yn">${["כן","לא"].map(o=>`<button type="button" data-fyn="${o}" aria-pressed="${(ef.prodMeter||(r.hasProdMeter===true?"כן":r.hasProdMeter===false?"לא":""))===o}" ${dis}>${o}</button>`).join("")}</span></div>
       <label class="f full">תקשורת באתר<input data-fef="comm" value="${esc(ef.comm||"")}" placeholder="למשל: אינטרנט ליד הלוח, נדרש ראוטר" ${ro}></label>
       <label class="f full">ממצאים והערות<textarea data-fpre="notes" placeholder="למשל: רטיבות בתקרה בחדר השינה, לוח ללא פחת" ${ro}>${esc(P.notes||"")}</textarea></label></div>
     ${!U&&needProd(r,ef)?`<p class="hint" style="margin:10px 0 4px">מיקום מונה הייצור</p><div class="efph">${thumbs(chkPhotos(r,"prod"))}${cam("prod","מונה ייצור")}</div>`:""}
-    ${w?`<button class="btn blue fwide" type="button" data-fsite>${sd?"עדכון הטופס":"הגשת הטופס"}</button><p class="hint" id="fSiteMsg" role="status">הסימונים נשמרים מיד, ואפשר להגיש גם בלי תמונות. ההגשה מסמנת שהבדיקה הושלמה.</p>`:""}
+    ${w?`<button class="btn blue fwide" type="button" data-fsite>${sd?"עדכון הטופס":"הגשת הטופס"}</button><div class="hint" id="fSiteMsg" role="status">${fAsk==="site"?siteAsk(r):"הסימונים נשמרים מיד. אפשר להגיש גם אם חסרים פרטים או תמונות, ולהשלים אחר כך."}</div>`:""}
     ${conMine(r)||conFile(r)?`<div class="conf"><b>אישור קונסטרוקטור</b> <span class="hint">אופציונלי – להזמנה זו בלבד</span>${conFile(r)?`<div class="linkrow">${fileLink(conFile(r),"אישור קונסטרוקטור")}<span class="hint">${esc(r.entryForm.constructorBy||"")}</span></div>`:""}${w&&conMine(r)?`<button class="btn fwide" type="button" ${CON_ENABLED?"data-fcon":"disabled aria-disabled=\"true\""}>📄 ${conFile(r)?"הפקה מחדש של אישור הקונסטרוקטור":"צירוף אישור קונסטרוקטור להזמנה זו בלבד"}</button>${CON_ENABLED?"":'<span class="hint">האפשרות עוד לא פעילה – תופעל בהמשך</span>'}`:""}</div>`:""}`,"st2")}
   ${step(3,"הצבה",L.length?`גרסה ${L.length} · ${layState(cur)[0]}`:"לא הועלתה",layState(cur)[1],`
     ${cur?`<div class="lay cur"><dl class="fdl">${row("סוג פאנל",cur.panelType)}${row("מספר פאנלים",cur.panels)}${row("הספק",cur.kw&&cur.kw+" קו״ט")}${row("ממיר",cur.inverter)}${row("הערה",cur.note)}${row("אושרה",cur.status==="approved"?fmtD(cur.approvedAt)+(cur.approvedBy?" · "+cur.approvedBy:""):"")}</dl>${cur.file?fileLink(cur.file,"קובץ הצבה"):'<span class="hint">לא צורף קובץ</span>'}</div>
@@ -1101,13 +1109,20 @@ function renderField(r){
       <label class="f">מספר פאנלים<input id="flN" inputmode="numeric" value="${esc(fLay.flN??b.panels??"")}"></label><label class="f">הספק כולל (קו״ט)<input id="flKw" inputmode="decimal" value="${esc(fLay.flKw??b.kw??"")}"></label>
       <label class="f full">${cur?"מה השתנה":"הערה"}<input id="flNote" value="${esc(fLay.flNote??"")}" placeholder="${cur?"למשל: הוסרו 4 פאנלים בצד צפון":""}"></label><datalist id="flInvL">${INV.map(x=>`<option value="${esc(x)}">`).join("")}</datalist></div>
       <div class="linkrow"><button class="btn" type="button" data-flfile>📎 צירוף קובץ הצבה</button><span class="hint" id="flFileL">${fLayFile?esc(fLayFile.name):"PDF, תמונה או שרטוט"}</span></div>
-      <button class="btn blue fwide" type="button" data-flsave>${cur?"שמירת ההצבה המעודכנת":"שמירת ההצבה"}</button><p class="hint" id="flMsg" role="alert"></p>`:""}
+      <button class="btn blue fwide" type="button" data-flsave>${cur?"שמירת ההצבה המעודכנת":"שמירת ההצבה"}</button><div class="hint" id="flMsg" role="alert">${fAsk==="lay"?layAsk(r):""}</div>`:""}
     ${L.length>1?`<details class="hist"><summary>גרסאות קודמות (${L.length-1})</summary>${L.slice(0,-1).map((l,i)=>`<div class="linkrow"><b>גרסה ${i+1}</b>${l.panels?`<span class="tag">${esc(l.panels)} פאנלים</span>`:""}${l.file?fileLink(l.file,"קובץ"):""}</div>`).reverse().join("")}</details>`:""}`,"st3")}
   ${step(4,"סיום עבודה",d?"דווח "+fmtD(d):repAt(r)?"נדרשת השלמה":"",d?"var(--ok)":repAt(r)?"var(--g3)":"",repAt(r)?`<p style="margin:0 0 6px"><b>הסיום דווח ב-${fmtD(repAt(r))}, וההזמנה בלשונית "נדרשת השלמה".</b> כשהכול יושלם היא תעבור לבד ל"הסתיימו".</p><div class="cmis"><b>נשאר להשלים:</b>${compMissing(r).map(([l,s])=>`<button type="button" class="cmb" data-jumpst="${s}">${l} ←</button>`).join("")}</div>${finState(r)==="wait"?`<p class="hint">הבקשה לסיום בלי השלמה נשלחה לאנה ב-${fmtD(r.finAsk.at)}: "${esc(r.finAsk.reason)}". ממתין לתשובה.</p>`:finState(r)==="no"?`<p class="note"><b>אנה לא אישרה:</b> ${esc(r.finAsk.note||"צריך להשלים את החסר")}</p>`:""}${w?`${finState(r)!=="wait"?`<button class="btn wait fwide" type="button" data-finask="${esc(r.id)}">בקשה לסיום בלי השלמה</button>`:""}<button class="btn sm" type="button" data-fundo style="margin-top:8px">ביטול הדיווח</button>`:""}`
      :d?`<p style="margin:0 0 8px"><b>העבודה דווחה כהושלמה והתיק חזר למשרד.</b><br>אפשר לעדכן ולהשלים כאן. התיק נשאר ברשימה שלך, בלשונית "הסתיימו".</p>${w?'<button class="btn sm" type="button" data-fundo>ביטול הדיווח</button>':""}`
-     :w?`<button class="btn ok fwide" type="button" data-fdone>דיווח סיום עבודה</button><div id="fDoneBox" role="status"></div>`:'<p class="hint">עוד לא דווח סיום.</p>',"st4")}${docBlock(r)}`;
+     :w?`<button class="btn ok fwide" type="button" data-fdone>דיווח סיום עבודה</button><div id="fDoneBox" role="status">${fAsk==="done"?doneAsk(r):""}</div>`:'<p class="hint">עוד לא דווח סיום.</p>',"st4")}${docBlock(r)}`;
 }
 let fLayFile=null,fLay={};
+// שאלת האישור הפתוחה (site / lay / done). נשמרת כאן כי המסך נבנה מחדש אחרי כל שמירה ברקע, ובלי זה השאלה נעלמה לפני הלחיצה
+let fAsk="";
+function siteAsk(r){const m=siteMissing(r),x=[...(m.length?["חסר: "+m.join(", ")]:[]),...(mBad(r)?["מספר המונה שונה מההזמנה, והבירור יישלח למשרד"]:[])];
+  return x.length?`<span class="cmis" style="display:block"><b>אפשר להגיש גם כך.</b> ${esc(x.join(". "))}. ההזמנה לא תעבור ל"הסתיימו" עד שזה יושלם.</span><button class="btn wait fwide" type="button" data-fsite="go">הגשה בכל זאת</button>`:"הכול מלא, אפשר להגיש.";}
+function layMiss(r){const v=(k,d)=>fLay[k]??d??"",b=curLay(r)||{};return[[v("flType",b.panelType),"סוג פאנל"],[v("flN",b.panels),"מספר פאנלים"],[fLayFile||b.file,"קובץ הצבה"]].filter(x=>!x[0]).map(x=>x[1]);}
+const layAsk=r=>layMiss(r).length?`<span class="cmis" style="display:block"><b>אפשר לשמור גם כך.</b> חסר: ${esc(layMiss(r).join(", "))}. ההזמנה לא תעבור ל"הסתיימו" עד שזה יושלם.</span><button class="btn wait fwide" type="button" data-flsave="go">שמירה בכל זאת</button>`:"";
+function doneAsk(r){const m=compMissing(r).map(x=>x[0]);return`<p style="margin:10px 0 6px">לדווח שהעבודה אצל ${esc(r.name)} הסתיימה?</p>${m.length?`<div class="cmis"><b>אפשר לדווח גם כך. ההזמנה תעבור ל"נדרשת השלמה".</b> חסר: ${esc(m.join(", "))}. אפשר להשלים אחר כך.${mBad(r)?" הבירור על המונה יישלח למשרד.":""}</div>`:""}<button class="btn ok fwide" type="button" data-fdoneyes>כן, העבודה הסתיימה</button>`;}
 document.addEventListener("input",e=>{if(/^fl(Type|Inv|N|Kw|Note)$/.test(e.target.id||""))fLay[e.target.id]=e.target.value;});
 function pickMany(cb){const p=$("filePick");p.accept="image/*";p.multiple=true;p.value="";pickCb=null;p.onchange=()=>{const fs=[...p.files];p.multiple=false;p.onchange=null;if(fs.length)cb(fs);};p.click();}
 async function addFieldPhotos(id,k,fs){
@@ -1124,7 +1139,7 @@ function submitData(r){const ef=efNow(r),P=preNow(r),t=now(),c=curLay(r)||{};
   ef.date=ef.date||iso(new Date());if(!ef.prodMeter&&r.hasProdMeter!=null)ef.prodMeter=r.hasProdMeter?"כן":"לא";
   ef.mainPanel=P.items.panel==="issue"?"לא תקין":P.items.panel==="ok"?"תקין":ef.mainPanel||"";ef.notes=P.notes||"";
   if(c.panelType)ef.panelType=c.panelType;if(c.inverter||r.inverter)ef.inverterType=c.inverter||r.inverter;
-  Object.assign(ef,{savedAt:t,submittedAt:t,submittedBy:me.id});
+  Object.assign(ef,{savedAt:t,submittedAt:t,submittedBy:me.id});if(siteMissing(r).length)ef.partial=true;else delete ef.partial;
   if(officeRole()){ef.snapshot={...Object.fromEntries(EF_AUTO.map(([k,,,src])=>[k,efAutoVal(r,src)])),...Object.fromEntries(EF_SITE.map(([k])=>[k,ef[k]??""])),panelPhotos:efPhList(ef,"panelPhotos").length,meterPhoto:!!efPhList(ef,"meterPhoto").length,prodMeterPhoto:!!efPhList(ef,"prodMeterPhoto").length};}
   return{entryForm:ef,preRoof:{...P,at:t,by:me.id}};}
 document.addEventListener("change",async e=>{const i=e.target.closest("[data-fef],[data-fpre]");if(!i||!openId||!W())return;const r=rows.find(x=>x.id===openId);if(!r)return;
@@ -1135,24 +1150,25 @@ document.addEventListener("click",async e=>{
     b.parentNode.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.v===v));b.closest(".fchk").classList.toggle("bad",v==="issue");await preSend(r);return;}
   if((b=q("[data-fyn]"))){fdOf(id).ef.prodMeter=b.dataset.fyn;renderFile();await efSend(r);return;}
   if((b=q("[data-fph]"))){const k=b.dataset.fph;if(!busy["f_"+k])pickMany(fs=>addFieldPhotos(id,k,fs));return;}
-  if((b=q("[data-fsite]"))){const m=siteMissing(r);if(m.length){toast("הטופס עוד לא הוגש – חסרים פרטים");$("fSiteMsg").textContent="לפני ההגשה חסר: "+m.join(", ")+".";$("fSiteMsg").style.color="var(--bad)";return;}
-    b.disabled=true;if(await patch(id,submitData(r))){delete FD[id];fdSave();try{await db.collection("clients/"+id+"/entryLog").add({at:now(),by:me.id,action:"submit",changes:{}});}catch(_){}
-      await notify("ef_"+id+"_"+now(),{type:"entryForm",to:"anna",clientId:id,text:"הוגש טופס כניסה לאתר – "+(r.name||"")});await HZ.pull().catch(()=>{});}renderFile();return;}
+  if((b=q("[data-fsite]"))){const m=siteMissing(r);if((m.length||mBad(r))&&b.dataset.fsite!=="go"){fAsk="site";$("fSiteMsg").innerHTML=siteAsk(r);return;}
+    const mu=meterUp(r);fAsk="";b.disabled=true;if(await patch(id,{...submitData(r),...mu})){await meterSay(id,r,mu);delete FD[id];fdSave();try{await db.collection("clients/"+id+"/entryLog").add({at:now(),by:me.id,action:"submit",changes:{}});}catch(_){}
+      await notify("ef_"+id+"_"+now(),{type:"entryForm",to:"anna",clientId:id,text:("הוגש טופס כניסה לאתר – "+(r.name||"")+(m.length?" · חסר: "+m.join(", "):"")).slice(0,290)});await HZ.pull().catch(()=>{});}renderFile();return;}
   if(q("[data-fcon]")){if(CON_ENABLED)showConstructor(id);return;}
   if(q("[data-fnew]")){fEditLay=!fEditLay;fLayFile=null;fLay={};renderFile();return;}
   if(q("[data-flfile]")){pick(DOCS,f=>{fLayFile=f;$("flFileL").textContent=f.name;});return;}
   if((b=q("[data-flsave]"))){const v=x=>$(x).value.trim(),l={panelType:v("flType"),inverter:v("flInv"),panels:v("flN"),kw:v("flKw"),note:v("flNote"),status:"sent",at:now(),sentAt:now()},miss=[];
-    if(!l.panelType)miss.push("סוג פאנל");if(!l.panels)miss.push("מספר פאנלים");if(!fLayFile&&!curLay(r))miss.push("קובץ הצבה");if(miss.length){toast("חסר: "+miss.join(", "));$("flMsg").textContent="חסר: "+miss.join(", ");$("flMsg").style.color="var(--bad)";return;}
-    b.disabled=true;b.textContent="שומר…";try{if(fLayFile)l.file=await upload(fLayFile);else if(curLay(r).file)l.file=curLay(r).file;
+    if(!l.panelType)miss.push("סוג פאנל");if(!l.panels)miss.push("מספר פאנלים");if(!fLayFile&&!(curLay(r)||{}).file)miss.push("קובץ הצבה");
+    if(!fLayFile&&![l.panelType,l.panels,l.kw,l.note].some(Boolean)){$("flMsg").textContent="ההצבה ריקה. למלא פרט אחד לפחות, או לצרף קובץ.";$("flMsg").style.color="var(--bad)";return;}
+    if(miss.length&&b.dataset.flsave!=="go"){fAsk="lay";$("flMsg").innerHTML=layAsk(r);return;}
+    if(miss.length)l.partial=true;fAsk="";b.disabled=true;b.textContent="שומר…";try{if(fLayFile)l.file=await upload(fLayFile);else if((curLay(r)||{}).file)l.file=curLay(r).file;
       if(await append(id,"layouts",l)){fLayFile=null;fLay={};fEditLay=false;await HZ.pull().catch(()=>{});renderFile();return;}}catch(er){$("flMsg").textContent=(er&&er.msg)||"ההעלאה נכשלה, נסו שוב";$("flMsg").style.color="var(--bad)";}
     b.disabled=false;b.textContent="שמירת ההצבה";return;}
   if((b=q("[data-fst]"))){const L=lays(r).slice(),n=L.length,ap=b.dataset.fst==="approved";if(!n||(L[n-1].status==="approved")===ap)return;
     L[n-1]={...L[n-1],status:b.dataset.fst,approvedAt:ap?now():null,approvedBy:ap?"דווח ע״י "+myNm:""};
     if(await patch(id,{layouts:L})){if(ap)await notify("lay_"+id+"_v"+n+"_"+now(),{type:"layoutApproved",to:"amit",clientId:id,text:`הצבה גרסה ${n} אושרה ע״י הלקוח: ${r.name} · ${r.address||""}${L[n-1].panels?" · "+L[n-1].panels+" פאנלים":""}${L[n-1].kw?" · "+L[n-1].kw+" קו״ט":""}`});await HZ.pull().catch(()=>{});renderFile();}return;}
-  if((b=q("[data-fdone]"))){const m=compMissing(r).map(x=>x[0]);
-    $("fDoneBox").innerHTML=`<p style="margin:10px 0 6px">לדווח שהעבודה אצל ${esc(r.name)} הסתיימה?</p>${m.length?`<div class="cmis"><b>ההזמנה תעבור ל"נדרשת השלמה".</b> חסר: ${esc(m.join(", "))}. אפשר להשלים אחר כך.</div>`:""}<button class="btn ok fwide" type="button" data-fdoneyes>כן, העבודה הסתיימה</button>`;return;}
-  if((b=q("[data-fdoneyes]"))){b.disabled=true;const full=!compMissing(r).length,up=full?{workDoneAt:now(),workDoneByName:myNm}:{workRepAt:now(),...(officeRole()?{workRepByName:myNm}:{})};if(siteDone(r))Object.assign(up,submitData(r));
-    if(await patch(id,up)){delete FD[id];fdSave();await HZ.pull().catch(()=>{});const q2=rows.find(x=>x.id===id)||r;if(doneAt(q2))await notify("done_"+id+"_"+now(),{type:"workDone",to:"anna",clientId:id,text:"תיק לקוח חזר – "+(r.name||"")+". העבודה הסתיימה"});else say2("הסיום דווח. ההזמנה בלשונית \"נדרשת השלמה\"");renderFile();}else b.disabled=false;return;}
+  if((b=q("[data-fdone]"))){fAsk="done";$("fDoneBox").innerHTML=doneAsk(r);return;}
+  if((b=q("[data-fdoneyes]"))){b.disabled=true;fAsk="";const full=!compMissing(r).length,up=full?{workDoneAt:now(),workDoneByName:myNm}:{workRepAt:now(),...(officeRole()?{workRepByName:myNm}:{})};if(siteDone(r))Object.assign(up,submitData(r));const mu=meterUp(r);Object.assign(up,mu);
+    if(await patch(id,up)){await meterSay(id,r,mu);delete FD[id];fdSave();await HZ.pull().catch(()=>{});const q2=rows.find(x=>x.id===id)||r;if(doneAt(q2))await notify("done_"+id+"_"+now(),{type:"workDone",to:"anna",clientId:id,text:"תיק לקוח חזר – "+(r.name||"")+". העבודה הסתיימה"});else say2("הסיום דווח. ההזמנה בלשונית \"נדרשת השלמה\"");renderFile();}else b.disabled=false;return;}
   if(q("[data-fundo]")){if(await patch(id,{workDoneAt:null,workDoneByName:null,workRepAt:null,...(officeRole()?{workRepByName:null,finAsk:null}:{})})){await HZ.pull().catch(()=>{});renderFile();}return;}
 });
 
@@ -1479,14 +1495,14 @@ function priMaterials(r){
   lays(r).forEach((l,i)=>{if(l.file&&l.file.id)add(l.file.id,"הצבה גרסה "+(i+1)+(l.status==="approved"?" (מאושרת)":""));});
   (r.issuedDocs||[]).filter(d=>d&&d.file&&d.file.id).forEach(d=>add(d.file.id,d.label+" "+fmtD(d.at)));picks(r).filter(p=>p.file&&p.file.id).forEach(p=>add(p.file.id,"תעודת ציוד "+fmtD(p.at)));
   const EF=r.entryForm||{};
-  if(EF.submittedAt)add("entryForm@"+EF.submittedAt,"טופס כניסה לפרויקט (PDF)");
+  if(EF.submittedAt&&(doneAt(r)||!formLeft(r).length))add("entryForm@"+EF.submittedAt,"טופס כניסה לפרויקט (PDF)");
   if(EF.tourFile&&EF.tourFile.id)add(EF.tourFile.id,"טופס סיור טכני");
   if(EF.constructorFile&&EF.constructorFile.id)add(EF.constructorFile.id,"אישור קונסטרוקטור");
   efPhList(EF,"panelPhotos").forEach((p,i)=>add(p.id,"לוח ראשי – תמונה "+(i+1)));
   efPhList(EF,"meterPhoto").forEach(p=>add(p.id,"צילום מונה באתר"));
   efPhList(EF,"prodMeterPhoto").forEach(p=>add(p.id,"מיקום מונה ייצור"));
   const P=r.preRoof||{};
-  if(P.at)add("preRoof@"+P.at,"דוח טרום עלייה לגג (PDF)");
+  if(P.at&&(doneAt(r)||!formLeft(r).length))add("preRoof@"+P.at,"דוח טרום עלייה לגג (PDF)");
   (r.reportPhotos||[]).filter(p=>p&&p.id).forEach((p,i)=>add(p.id,"תמונת תיעוד "+(i+1)));
   if(r.measureFile&&r.measureFile.id)add(r.measureFile.id,"קובץ מדידה");
   return M;
