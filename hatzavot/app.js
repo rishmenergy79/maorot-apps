@@ -216,6 +216,7 @@ function renderAlerts(){
   rows.filter(r=>r.meterAsk&&r.meterAsk.at&&!r.meterAsk.doneAt).sort((a,b)=>b.meterAsk.at-a.meterAsk.at).forEach(r=>{const m=r.meterAsk;A.push({r,c:"var(--bad)",t:`מונה שונה באתר – ${r.name}`,s:`באתר ${m.site} · בהזמנה ${m.order||r.meterNumber||"אין"} · ${m.byName||"השטח"} ${fmtD(m.at)}`,b:`${W()?`<button class="btn sm primary" type="button" data-meterfix="site" data-cid="${esc(r.id)}">המונה באתר נכון – לעדכן בתיק</button><button class="btn sm" type="button" data-meterfix="order" data-cid="${esc(r.id)}">המונה שבהזמנה נכון</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>repAt(r)&&finState(r)==="wait").sort((a,b)=>b.finAsk.at-a.finAsk.at).forEach(r=>A.push({r,c:"var(--g3)",t:`בקשה לסיום בלי השלמה – ${r.name}`,s:`${r.finAsk.byName||"השטח"} ${fmtD(r.finAsk.at)}: "${r.finAsk.reason}" · חסר: ${compMissing(r).map(x=>x[0]).join(", ")}`,b:`${canFin()?`<button class="btn sm ok" type="button" data-finok="${esc(r.id)}">אישור הסיום</button><button class="btn sm danger" type="button" data-finno="${esc(r.id)}">לא, להשלים</button>`:'<span class="hint">האישור של אנה</span>'}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   notifs.filter(n=>n.type==="waItem"&&n.item&&!n.doneAt).sort((a,b)=>b.at-a.at).forEach(n=>A.push({c:"var(--g4)",t:`${n.item.k==="layout"?"הצבה מאושרת":"תעודת ציוד"} מהקבוצה בלי תיק – ${n.who||"שם לא ברור"}`,s:n.text,b:W()?`<button class="btn sm primary" type="button" data-waas="${esc(n.id)}">שיוך לתיק</button>`:""}));
+  dupList().forEach(([a,b,w])=>A.push({c:"var(--bad)",t:`אולי כפילות בלוח – ${a.name}`,s:`${w} · ${a.name}: ${[a.date?fmtIso(a.date):"בלי תאריך",iKw(a)&&iKw(a)+" קו״ט"].filter(Boolean).join(", ")} | ${b.name}: ${[b.date?fmtIso(b.date):"בלי תאריך",iKw(b)&&iKw(b)+" קו״ט"].filter(Boolean).join(", ")}`,b:W()?`<button class="btn sm primary" type="button" data-dupyes="${esc(a.id)}|${esc(b.id)}">אותה התקנה – לאחד</button><button class="btn sm" type="button" data-dupno="${esc(a.id)}|${esc(b.id)}">לא, שתי התקנות</button><button class="btn sm" type="button" data-inst="${esc(a.id)}">פתיחה</button>`:""}));
   rows.filter(r=>picks(r).length&&!doneAt(r)).forEach(r=>{const i=pkOpen(r);if(i.length)A.push({r,c:"var(--bad)",t:`ציוד לא תואם – ${r.name}`,s:i.join(" · "),b:`${W()?`<button class="btn sm" type="button" data-pkok="${esc(r.id)}">בדקתי, תקין</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
   rows.filter(r=>r.fieldDate&&!doneAt(r)&&["none","many"].includes(r.fieldDateBoard)&&!boardOf(r).some(i=>i.date===r.fieldDate)&&r.execDate===r.fieldDate).forEach(r=>A.push({r,c:"var(--g2)",t:`${r.fieldDateBy||"השטח"} נכנס ב-${fmtIso(r.fieldDate)} – ${r.name}`,s:r.fieldDateBoard==="many"?"יש כמה התקנות בלוח לתיק הזה, צריך לבחור לאיזו לרשום את התאריך":boardOf(r).length?"ההתקנה שבלוח כבר מסומנת כהסתיימה, ולכן התאריך לא נרשם בה":"ההזמנה עוד לא בלוח ההתקנות",b:`${W()?`<button class="btn sm primary" type="button" data-fileinst="${esc(r.id)}">${boardOf(r).length?"פתיחת ההתקנה":"שיבוץ בלוח"}</button>`:""}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`}));
   rows.filter(doneAt).sort((a,b)=>doneAt(b)-doneAt(a)).forEach(r=>{const p=priState(r);if(p.k==="ok")return;A.push({r,c:p.k==="none"||p.k==="err"?"var(--bad)":p.k==="wait"?"var(--g2)":"var(--ok)",t:`${p.t} – ${r.name}`,s:p.s,b:`${priBtn(r,p)}<button class="btn sm" type="button" data-open="${esc(r.id)}">תיק</button>`});});
@@ -330,7 +331,7 @@ function renderInbox(){
 /* ---------- office: installation board (לוח התקנות) ---------- */
 const IST=[["planned","מתוכנן","#64748b"],["ready","מוכנות כספית / הוזמן ציוד","#f08a00"],["approved","מאושרת לביצוע","#1d6fe0"],["inprogress","בתהליך התקנה","#8b3fd9"],["done","התקנה הסתיימה","#16a34a"],["nofunding","אין מימון","#d32f2f"]];
 const ISC=Object.fromEntries(IST.map(x=>[x[0],{l:x[1],c:x[2]}]));
-let installs=[],bMonth=null;
+let installs=[],instAll=[],bMonth=null;
 const ym=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
 const MONTHS=["ינואר","פברואר","מרץ","אפריל","מאי","יוני","יולי","אוגוסט","ספטמבר","אוקטובר","נובמבר","דצמבר"];
 const inMonth=(i,m)=>(i.date&&i.date.slice(0,7)===m)||(!i.date&&i.month===m);
@@ -568,6 +569,7 @@ function showInstall(id,pre){
   <datalist id="iClients">${rows.map(r=>`<option value="${esc(r.name)}">`).join("")}</datalist><datalist id="iInstL">${inst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
   ${id?xlInstBox(i,cl):""}
   ${Array.isArray(i.log)&&i.log.length?`<section class="blk"><h3>לוג ההתקנה</h3>${i.log.map(x=>`<p style="margin:4px 0">${esc(x.text||"")} <span class="hint">· נרשם ${fmtD(x.at)}${x.by?" · "+esc(x.by):""}</span></p>`).join("")}</section>`:""}
+  ${id?instAll.filter(x=>x.dupOf===id).map(x=>`<div class="linkrow"><span class="hint">אוחדה עם שורה כפולה: ${esc(x.name||"")}${x.date?" "+fmtIso(x.date):""}${x.dupByName?" · "+esc(x.dupByName):""}</span>${w&&isOffice()?`<button class="btn sm" type="button" data-dupsplit="${esc(x.id)}">הפרדה</button>`:""}</div>`).join(""):""}
   <p class="hint">תיק מקושר עם תאריך – תאריך הכניסה לביצוע בתיק מתעדכן גם הוא.</p>
   <div class="actions">${w&&id?`<button class="btn sm danger" type="button" data-instdelask>מחיקה</button><span id="iDelZone"></span>`:"<span></span>"}${cl?`<button class="btn sm" type="button" data-open="${esc(cl.id)}" data-closemini>פתיחת התיק</button>`:""}${w?`<button class="btn primary" type="button" data-instsave="${esc(id||"")}">שמירה</button>`:""}</div><p class="hint" id="iMsg"></p>`,(ISC[i.status||"planned"]||ISC.planned).c);drawMiniFol();drawMiniBell();
 }
@@ -579,6 +581,38 @@ function simInst(r){const T=simN(r.name),kw=+r.dcKw||0;if(!T.length)return[];
 function simBox(r,S){mini(`<div class="shead"><h2>זו אולי אותה התקנה</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(r.name)}</b>${r.dcKw?` · ${esc(r.dcKw)} קו״ט`:""}</p><p class="hint">בלוח כבר יש ${S.length===1?"שורה דומה":"שורות דומות"} בלי תיק. חיבור לשורה קיימת מונע רישום כפול.</p>${S.map(({i,k})=>`<button type="button" class="simb" data-simlink="${esc(i.id)}" data-cid="${esc(r.id)}"><b>${esc(i.name)}</b><span>${[i.date?fmtIso(i.date):"בלי תאריך",i.kw&&i.kw+" קו״ט"+(k?" – אותו הספק":""),(ISC[i.status]||ISC.planned).l,i.installer].filter(Boolean).map(esc).join(" · ")}</span></button>`).join("")}<div class="actions"><span></span><button class="btn sm" type="button" data-fileinst="${esc(r.id)}" data-sure="1">לא, זו התקנה נוספת</button></div>`,"var(--g3)");}
 document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-simlink]");if(!b||!W()||!isOffice())return;const i=installs.find(x=>x.id===b.dataset.simlink),r=rows.find(x=>x.id===b.dataset.cid);if(!i||!r)return;b.disabled=true;
   try{await db.collection("installs").doc(i.id).update({clientId:r.id,...(!i.date&&r.execDate?{date:r.execDate,month:r.execDate.slice(0,7)}:{}),updatedAt:now(),updatedBy:me&&me.id||null});await HZ.pull().catch(()=>{});say2("השורה חוברה לתיק");showInstall(i.id);}catch(er){logErr(why(er),"link install");toast("החיבור לא נשמר, נסו שוב");b.disabled=false;}});
+/* ---------- כפילויות בלוח ---------- */
+// שתי שורות הן כנראה אותה התקנה: אותו תיק או אותו מספר הזמנה, או שם דומה עם אותו הספק. לשתיהן מספרי הזמנה שונים – לא כפילות. שורה פתוחה אחת לפחות
+const DSKIP=new Set(["מסלול","ירוק","חיובית","חלקית","מתחם","חלקה","משק","תוספת","אגירה","סככה","סככת","סכבה","גג","בעמ","בטון","רעפים","אסכורית","מושב","קיבוץ"]);
+const dTok=s=>simN(s).filter(t=>!DSKIP.has(t)&&!/^\d+$/.test(t));
+const iSos=i=>{const c=cliById(i.clientId);return[i.soNumber,i.priSo,i.priNotesSo,(i.priSt||{}).so,c&&c.soNumber].filter(Boolean);};
+const iKw=i=>+i.kw||+((cliById(i.clientId)||{}).dcKw)||0,iDay=i=>Date.parse(i.date||(i.month?i.month+"-15":""))/DAY;
+const notDup=(a,b)=>(a.notDup||[]).includes(b.id)||(b.notDup||[]).includes(a.id);
+function dupWhy(a,b){if(a.status==="done"&&b.status==="done"||notDup(a,b))return"";
+  if(a.clientId&&a.clientId===b.clientId)return"אותו תיק";const X=iSos(a),Y=iSos(b);if(X.some(s=>Y.includes(s)))return"אותו מספר הזמנה";if(X.length&&Y.length)return"";
+  const d=Math.abs(iDay(a)-iDay(b));if(d>120)return"";const p=dTok(a.name),q=dTok(b.name),n=p.filter(t=>q.includes(t)).length,k=iKw(a),l=iKw(b);
+  if(!n)return"";if(k&&l)return n>=2&&Math.abs(k-l)<.1?"שם דומה ואותו הספק":"";const u=s=>(String(s).match(/\d+/g)||[]).join();if(u(a.name)!==u(b.name))return"";return n>=2||(n===p.length&&n===q.length)?"שם דומה, וחסר הספק להשוואה":"";}
+function dupPairs(){const L=installs.filter(i=>i.name),o=[];for(let x=0;x<L.length;x++)for(let y=x+1;y<L.length;y++){if(L[x].status==="done"&&L[y].status==="done")continue;const w=dupWhy(L[x],L[y]);if(w)o.push([L[x],L[y],w]);}return o;}
+let dupC=null,dupK=null;const dupList=()=>{if(dupK!==installs||dupC===null||dupC.r!==allRows){dupK=installs;dupC={r:allRows,l:dupPairs()};}return dupC.l;};
+// השורה שנשארת: זו שמהאקסל של דרור (הסנכרון מכיר אותה), ואחר כך המלאה יותר
+const dupKeep=(a,b)=>{const s=i=>(/אקסל/.test(i.source||"")?100:0)+["date","kw","panel","inverter","installer","opsNotes","payStatus","clientId"].filter(k=>i[k]).length;return s(b)>s(a)?[b,a]:[a,b];};
+const iLine=i=>[i.date?fmtIso(i.date):"בלי תאריך",iKw(i)&&iKw(i)+" קו״ט",(ISC[i.status]||ISC.planned).l,i.installer,iSos(i)[0],i.payStatus].filter(Boolean).map(esc).join(" · ");
+function dupFill(k,o){const u={};for(const f of["date","kw","panel","inverter","installer","opsNotes","payStatus","clientId"])if(!k[f]&&o[f])u[f]=o[f];if(u.date)u.month=u.date.slice(0,7);return u;}
+// איחוד: שום שורה לא נמחקת. הכפולה מסומנת dupOf ומוסתרת, ואפשר להפריד בחזרה מתוך ההתקנה
+async function dupMerge(a,b){const[k,o]=dupKeep(a,b),u=dupFill(k,o),t=now(),h={updatedAt:t,updatedBy:me&&me.id||null};
+  await HZ.batch([{op:"update",path:"installs/"+k.id,data:{...u,...h}},{op:"append",path:"installs/"+k.id,data:{log:[{at:t,by:myNm||"",text:`אוחדה עם שורה כפולה: ${o.name||""}${o.date?" "+fmtIso(o.date):""}`}]}},{op:"update",path:"installs/"+o.id,data:{dupOf:k.id,dupAt:t,dupByName:myNm||"",...h}}]);
+  if(u.date){const r=cliById(k.clientId||u.clientId);if(r&&r.execDate!==u.date)await patch(r.id,{execDate:u.date});}await HZ.pull().catch(()=>{});return k.id;}
+async function dupNo(a,b){await HZ.batch([{op:"update",path:"installs/"+a.id,data:{notDup:[...new Set([...(a.notDup||[]),b.id])],updatedAt:now()}}]);await HZ.pull().catch(()=>{});}
+document.addEventListener("click",async e=>{const g=x=>e.target.closest&&e.target.closest(x);let b;if(!isOffice()||!W())return;
+  if((b=g("[data-dupyes],[data-dupno]"))){const y=b.hasAttribute("data-dupyes"),[p,q]=(y?b.dataset.dupyes:b.dataset.dupno).split("|").map(x=>installs.find(i=>i.id===x));if(!p||!q)return;b.disabled=true;
+    try{if(y){await dupMerge(p,q);say2("השורות אוחדו. אפשר להפריד מתוך ההתקנה");}else await dupNo(p,q);}catch(er){logErr(why(er),"dup");toast("לא נשמר, נסו שוב");b.disabled=false;}return;}
+  if((b=g("[data-dupsplit]"))){const o=instAll.find(i=>i.id===b.dataset.dupsplit);if(!o)return;b.disabled=true;
+    try{await HZ.batch([{op:"update",path:"installs/"+o.id,data:{dupOf:null,notDup:[...new Set([...(o.notDup||[]),o.dupOf])],updatedAt:now()}}]);await HZ.pull().catch(()=>{});closeMini();say2("השורות הופרדו");}catch(er){logErr(why(er),"dup split");toast("לא נשמר, נסו שוב");b.disabled=false;}return;}
+  if((b=g("[data-dupuse]"))){const i=installs.find(x=>x.id===b.dataset.dupuse),d=dupDraft;if(!i||!d)return;b.disabled=true;
+    try{const u=dupFill(i,d);await db.collection("installs").doc(i.id).update({...u,updatedAt:now(),updatedBy:me&&me.id||null});if(u.date||i.date){const r=cliById(u.clientId||i.clientId),v=u.date||i.date;if(r&&r.execDate!==v)await patch(r.id,{execDate:v});}dupDraft=null;await HZ.pull().catch(()=>{});say2("הפרטים נוספו לשורה הקיימת");showInstall(i.id);}catch(er){logErr(why(er),"dup use");toast("לא נשמר, נסו שוב");b.disabled=false;}return;}
+  if((b=g("[data-dupnew]"))&&dupDraft){b.disabled=true;const d=dupDraft;dupDraft=null;await putInstall(null,d);}});
+let dupDraft=null;
+function dupAsk(d,L){dupDraft={...d,notDup:L.map(x=>x[0].id)};mini(`<div class="shead"><h2>כבר יש שורה כזאת בלוח</h2><button class="btn sm" type="button" data-closemini>✕</button></div><p><b>${esc(d.name)}</b></p><p class="hint">לחיצה על שורה קיימת מוסיפה לה את הפרטים החדשים, בלי לפתוח שורה כפולה.</p>${L.map(([i,w])=>`<button type="button" class="simb" data-dupuse="${esc(i.id)}"><b>${esc(i.name)}</b><span>${iLine(i)}</span><span>${w}</span></button>`).join("")}<div class="actions"><span></span><button class="btn sm" type="button" data-dupnew>לא, זו התקנה נוספת</button></div><p class="hint" id="iMsg"></p>`,"var(--g3)");}
 async function saveInstall(id){
   const v=x=>($(x)||{}).value?.trim?.()??"";
   let clientId=v("iClient");const name=v("iName");
@@ -586,6 +620,9 @@ async function saveInstall(id){
   {const o=id&&installs.find(x=>x.id===id);if(!clientId&&!(o&&o.clientId)&&!(o&&fileFor(o,o.name).r)){const f=fileFor(o,name).r;if(f)clientId=f.id;}} // מי שבחר "ללא תיק" – נשאר בלי תיק
   const date=v("iDate"),d={name,date,month:date?date.slice(0,7):v("iMonth"),kw:v("iKw"),panel:v("iPanel"),inverter:v("iInv"),installer:v("iInst"),status:v("iStatus")||"planned",siteType:v("iSite")||null,opsNotes:v("iOps"),payStatus:v("iPay"),clientId:clientId||null,updatedAt:now(),updatedBy:me&&me.id||null};
   {const old=id?installs.find(x=>x.id===id):null;if(!old||(old.opsNotes||"")!==d.opsNotes)d.opsNotesAt=d.opsNotes?now():null;}
+  if(!id){const t={...d,id:"new"},L=installs.filter(i=>i.status!=="done").map(i=>[i,dupWhy(t,i)]).filter(x=>x[1]).slice(0,5);if(L.length){dupAsk(d,L);return;}}
+  await putInstall(id,d);}
+async function putInstall(id,d){const clientId=d.clientId,date=d.date;
   try{if(id)await db.collection("installs").doc(id).update(d);else await db.collection("installs").add({...d,createdAt:now(),createdBy:me&&me.id||null});
     if(clientId&&date){const r=rows.find(x=>x.id===clientId);if(r&&r.execDate!==date)await patch(clientId,{execDate:date,...(d.installer&&!r.contractor?{contractor:d.installer}:{})});}
     closeMini();}catch(_){$("iMsg").textContent="השמירה נכשלה, נסו שוב.";}
@@ -2278,7 +2315,7 @@ let wantOpen=new URLSearchParams(location.search).get("c");if(wantOpen)history.r
 // "i:<id>" בהתראה = התקנה בלוח, ולא תיק
 function openInst(){if(!wantOpen||!wantOpen.startsWith("i:"))return false;const id=wantOpen.slice(2);if(isOffice()&&installs.some(x=>x.id===id)){wantOpen=null;closeFile();showInstall(id);}return true;}
 function openWhenLoaded(id){wantOpen=id;if(role)HZ.pull().catch(()=>{}).then(()=>{if(openInst())return;if(wantOpen&&rows.some(r=>r.id===wantOpen)){closeMini();openFile(wantOpen);}wantOpen=null;});}
-function end(){PST="";nSeen=null;$("pushBtn").hidden=$("instRow").hidden=true;subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];clearInterval(X.t);X.seq=0;X.ok=false;X.tab="";X.edit=false;X.rows.clear();X.tabs={};X.undo=[];renderXl();closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
+function end(){PST="";nSeen=null;$("pushBtn").hidden=$("instRow").hidden=true;subs.forEach(f=>{try{f();}catch(_){}});subs=[];allRows=[];rows=[];inbox=[];notifs=[];installs=[];instAll=[];clearInterval(X.t);X.seq=0;X.ok=false;X.tab="";X.edit=false;X.rows.clear();X.tabs={};X.undo=[];renderXl();closeFile();closeMini();closeDoc();$("pv").hidden=true;$("list").innerHTML="";}
 function gate(st,msg){
   document.body.classList.add("locked");
   const T={check:"טוען…",blocked:"המשתמש הזה מוקפא. לבירור אפשר לפנות לנדב.",none:"למשתמש הזה אין הרשאה לאפליקציה. לבירור אפשר לפנות לנדב.",err:"לא ניתן להתחבר לשרת כרגע.",offline:"אין חיבור לאינטרנט."};
@@ -2309,7 +2346,7 @@ function begin(){
     setTimeout(()=>{if(role)loadXl();},3000);xLoop();
     on(db.collection("notifications"),s=>{notifs=all(s);renderSoon("notifs");openPush();});
     // dupOf: אותה התקנה רשומה פעמיים באקסל של דרור. השורה נשארת בנתונים (אחרת הסנכרון ייצור אותה שוב) ולא מוצגת
-    on(db.collection("installs"),s=>{installs=all(s).filter(i=>!i.dupOf);renderSoon("installs");openInst();});
+    on(db.collection("installs"),s=>{instAll=all(s);installs=instAll.filter(i=>!i.dupOf);renderSoon("installs");openInst();});
   }
   HZ.start(async pw=>{end();await HZ.signOut();role=null;gate(pw?"login":"blocked",pw?"הוגדרה לכם סיסמה חדשה. להיכנס איתה.":"");}).catch(()=>{$("loadNote").textContent="הנתונים לא נטענו. בדקו את החיבור לאינטרנט – המערכת תנסה שוב לבד.";});
 }
