@@ -123,7 +123,7 @@ async function sendMail(db: Db) {
         attachments.push({ "@odata.type": "#microsoft.graph.fileAttachment", name: f.name, contentType: f.type, contentBytes: b64(new Uint8Array(await got.data.arrayBuffer())) });
       }
       const r = await fetch(`${GRAPH}/me/sendMail`, { method: "POST", headers: { Authorization: `Bearer ${at}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({ message: { subject: m.subject, body: { contentType: "HTML", content: `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px">${m.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</div>` }, toRecipients: m.rcpt.map((address: string) => ({ emailAddress: { address } })), attachments } }) });
+        body: JSON.stringify({ message: { subject: m.subject, body: { contentType: "HTML", content: `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px">${m.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</div>` }, toRecipients: m.rcpt.map((address: string) => ({ emailAddress: { address } })), ccRecipients: (m.cc ?? []).map((address: string) => ({ emailAddress: { address } })), attachments } }) });
       if (r.status !== 202) throw new Error("http_" + r.status);
     } catch (e) { err = String((e as Error)?.message ?? e).slice(0, 60); }
     await db.rpc("hz_mail_done", { p_id: m.id, p_err: err || null }); if (!err) sent++;
