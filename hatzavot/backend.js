@@ -53,14 +53,16 @@
       if (first) emit(); else if (ch.size) emit(ch);
   }
   // asks often while someone is working, rarely when the screen is left open, never in the background
+  // a computer whose browser could not reach its push service: the open app itself keeps asking, and shows the messages
+  const OK_ = "hatzavot-push-open", openMode = () => { try { return !/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) && localStorage.getItem(OK_) === "1" && Notification.permission === "granted"; } catch (_) { return false; } }, setOpen = v => { try { v ? localStorage.setItem(OK_, "1") : localStorage.removeItem(OK_); } catch (_) {} };
   let used = Date.now(), asked = 0;
-  function loop() { clearTimeout(timer); if (!live || document.hidden) return; const idle = Date.now() - used;
+  function loop() { clearTimeout(timer); if (!live || document.hidden && !openMode()) return; const idle = Date.now() - used;
     timer = setTimeout(async () => { await pull().catch(() => {}); asked = Date.now(); loop(); },
       // the server does not answer: ask less and less, up to once in 5 minutes
-      Math.min(300e3, IDLE.find(x => idle < x[0])[1] * 2 ** Math.min(fails, 5))); }
+      document.hidden ? 60e3 : Math.min(300e3, IDLE.find(x => idle < x[0])[1] * 2 ** Math.min(fails, 5))); }
   const touch = () => { const t = Date.now(), away = t - used > 60e3; used = t; if (away && live && !document.hidden) { if (t - asked > 10e3) { asked = t; pull().catch(() => {}); } loop(); } };
   for (const ev of ["pointerdown", "keydown", "scroll"]) addEventListener(ev, touch, { passive: true, capture: true });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(timer); return; } used = Date.now(); if (live) { pull().catch(() => {}); loop(); } });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(timer); if (live && openMode()) loop(); return; } used = Date.now(); if (live) { pull().catch(() => {}); loop(); } });
   addEventListener("online", () => { fails = 0; if (live) { pull().catch(() => {}); loop(); } document.querySelectorAll("img[data-bsrc]:not([src])").forEach(fill); });
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.pull && live) pull().catch(() => {}); });
   // the first load starts together with the question "who am I"
@@ -158,14 +160,17 @@
       const { key } = await users("push_key"), r = await ready();
       let s = await r.pushManager.getSubscription();
       if (s && btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey || []))) !== btoa(String.fromCharCode(...u8(key)))) { await s.unsubscribe(); s = null; }
-      s = s || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
+      if (!s) try { s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) }); }
+        catch (e) { setOpen(1); if (!openMode()) { setOpen(0); throw e; } keepPush("1"); this.why = e; loop(); return "open"; } // tried again on every start
       const { error } = await sb.rpc("hz_push_save", { p: s.toJSON() }); if (error) throw fail(error);
-      keepPush("1"); return "on";
+      keepPush("1"); setOpen(0); return "on";
     },
     // on = allowed here, subscribed, and the server has just kept it
     async state() { if (!this.ok()) return "no"; if (Notification.permission === "denied") return "denied"; if (Notification.permission !== "granted") return "off";
-      const s = await this.current().catch(() => null); if (!s) return "off"; const { error } = await sb.rpc("hz_push_save", { p: s.toJSON() }); return error ? "err" : "on"; },
-    async off(signOut) { if (!signOut) keepPush("0"); const s = await this.current(); if (s) { await sb.rpc("hz_push_drop", { p_endpoint: s.endpoint }); await s.unsubscribe(); } },
+      const s = await this.current().catch(() => null); if (!s) return openMode() ? "open" : "off"; const { error } = await sb.rpc("hz_push_save", { p: s.toJSON() }); return error ? "err" : "on"; },
+    open: openMode,
+    async show(title, body, c, tag) { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.showNotification(title, { body, icon: "icons/icon-192.png", badge: "icons/badge-96.png", dir: "rtl", lang: "he", tag, data: { c: c || "" } }); },
+    async off(signOut) { if (!signOut) { keepPush("0"); setOpen(0); } const s = await this.current(); if (s) { await sb.rpc("hz_push_drop", { p_endpoint: s.endpoint }); await s.unsubscribe(); } },
     // the phone may have been used by someone else before: make sure the device is registered to whoever is signed in
     async renew() { if (!this.ok() || Notification.permission !== "granted") return; const s = await this.current();
       if (s) { keepPush("1"); await sb.rpc("hz_push_save", { p: s.toJSON() }); } else if (wantPush()) await this.on(); },
