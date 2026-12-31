@@ -70,9 +70,9 @@ button.link{border:0;background:none;color:var(--brand);padding:8px}
   <label for="app">אפליקציה</label><select id="app"></select>
   <div class="err" id="aerr" role="alert"></div>
   <form id="meter" hidden>
-    <p class="hint">לחיבור מונים יש שרת נפרד. צריך להיכנס אליו פעם אחת עם המשתמש שלך שם.</p>
-    <label for="mu">שם משתמש בחיבור מונים</label><input id="mu" autocomplete="off" required>
-    <label for="mp">סיסמה בחיבור מונים</label><input id="mp" type="password" autocomplete="off" required>
+    <p class="hint" id="mhint"></p>
+    <label for="mu">שם המשתמש שלך שם</label><input id="mu" autocomplete="off" required>
+    <label for="mp">הסיסמה שלך שם</label><input id="mp" type="password" autocomplete="off" required>
     <button class="main">התחברות</button>
   </form>
   <div id="pick" hidden>
@@ -99,8 +99,9 @@ button.link{border:0;background:none;color:var(--brand);padding:8px}
 (function(){
 "use strict";
 var HOME="https://yajugfebxmehsiegoutp.supabase.co", SX="https://gpbzqmcexkikozevnvob.supabase.co";
-var KEY="sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc"; // ציבורי
+var KEY="sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc", SXKEY="sb_publishable_Al-p4Nlsa28WBgtInLiXQA_PCT5ArPT"; // מפתחות ציבוריים, אחד לכל פרויקט
 var METER="https://script.google.com/macros/s/AKfycbwrs0JrbEA7bhTPdr7P93K5K4TmcMusHDflCc3QS6MSVpzPyBGB_My7h3OozaNWe_lpUg/exec";
+var KNISA="https://script.google.com/macros/s/AKfycbxJkeAfJsrJIIrDsFj19a2tw-yGgwZcf1wMBoDqn-dPuzzV5vqb1lvzcv1uwoTO-n3L/exec";
 var HUB="https://rishmenergy79.github.io/maorot-apps/";
 var APPS=[
  {k:"rayops",n:"RayOps",s:HOME,u:HUB+"hatzavot/"},
@@ -113,29 +114,31 @@ var APPS=[
  {k:"tasks",n:"מערכת משימות",s:HOME,u:"https://rishmenergy79.github.io/nadav-tasks/"},
  {k:"sightx",n:"SightX",s:SX,u:"https://sightx.netlify.app/"},
  {k:"permito",n:"Permito",s:SX,u:"https://rishmenergy79.github.io/permito/"},
- {k:"meter",n:"חיבור מונים",u:"https://meter-connection.netlify.app/"}
+ // לאלה שרת נפרד עם כניסה משלו (x). list/reset = שמות הפעולות שם
+ {k:"meter",n:"חיבור מונים",u:"https://meter-connection.netlify.app/",x:METER,list:"admin_list",reset:"admin_set_password"},
+ {k:"knisa",n:"כניסה לפרויקט",u:HUB+"knisa/",x:KNISA,list:"list",reset:"reset"}
 ];
 var ROLE={manager:"מנהל",admin:"מנהל",super:"מנהל־על",master:"מנהל־על",office:"משרד",viewer:"צפייה",editor:"עריכה",field:"שטח",contractor:"קבלן",inspector:"בודק",tech:"טכנאי",monitor:"מוקדן",user:"משתמש"};
 var ERR={pin_wrong:"הקוד שגוי.",pin_locked:"יותר מדי ניסיונות. נסה שוב בעוד 15 דקות.",pin_expired:"פג תוקף הקוד. הקלד אותו שוב.",pin_weak:"בחר קוד של 6 עד 12 ספרות, שונה מהקוד הראשוני ולא ספרה אחת שחוזרת.",not_signed_in:"הכניסה פגה. היכנס שוב.",stale:"עברה חצי שעה מהכניסה. היכנס שוב.",not_allowed:"לחשבון הזה אין הרשאה לאפס סיסמאות.",weak_password:"הסיסמה צריכה להיות באורך 8 עד 72 תווים.",self:"זה החשבון שמנהל את האיפוסים, ולכן אי אפשר לאפס אותו מכאן.",inactive:"המשתמש חסום. צריך לשחרר אותו קודם באפליקציה.",not_found:"המשתמש לא נמצא. טען מחדש את הרשימה.",ata_check_failed:"ATA GAMBA לא קיבלה את הסיסמה החדשה, ולכן הוחזרה הסיסמה הקודמת. שום דבר לא השתנה.",reset_failed:"האיפוס נכשל והסיסמה לא הוחלפה. נסה שוב."};
 var $=function(i){return document.getElementById(i)};
-var pin="",code="",first="",step="code",busy=false,token=null,email="",lists={},errs={},meter=null,sel=null;
+var pin="",code="",first="",step="code",busy=false,token=null,email="",lists={},errs={},own={},sel=null;
 function el(t,x,c){var e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e}
 function app(){return APPS.filter(function(a){return a.k===$("app").value})[0]}
 function fail(code){var e=new Error(ERR[code]||"הפעולה נכשלה ("+code+").");e.code=code;return e}
 
 async function net(url,opt){try{return await fetch(url,opt)}catch(e){throw new Error("אין תקשורת עם השרת. בדוק את החיבור ונסה שוב.")}}
 async function call(base,body){
-  var r=await net(base+"/functions/v1/central-passwords",{method:"POST",headers:{"Content-Type":"application/json",apikey:KEY,Authorization:token?"Bearer "+token:""},body:JSON.stringify(Object.assign({pin:pin},body))});
+  var r=await net(base+"/functions/v1/central-passwords",{method:"POST",headers:{"Content-Type":"application/json",apikey:base===SX?SXKEY:KEY,Authorization:token?"Bearer "+token:""},body:JSON.stringify(Object.assign({pin:pin},body))});
   var j=await r.json().catch(function(){return{}});
   if(j.ok)return j;
   if(j.error==="pin_expired"){signOut("");toPin("code",ERR.pin_expired)}
   if(j.error==="not_signed_in"||j.error==="stale")signOut(ERR[j.error]);
   throw fail(j.error||r.status);
 }
-async function callMeter(action,more){
-  var r=await net(METER,{method:"POST",body:JSON.stringify(Object.assign({action:action,user:meter.u,pass:meter.p},more||{}))});
+async function callOwn(a,cred,action,more){
+  var r=await net(a.x,{method:"POST",body:JSON.stringify(Object.assign({action:action,user:cred.u,pass:cred.p},more||{}))});
   var j=await r.json().catch(function(){return{}});
-  if(!j.ok)throw new Error(j.error||"חיבור מונים לא ענה.");
+  if(!j.ok)throw new Error(j.error||a.n+": השרת לא ענה.");
   return j;
 }
 
@@ -178,7 +181,7 @@ document.addEventListener("keydown",function(e){
 });
 
 function signOut(m){
-  token=null;meter=null;lists={};errs={};sel=null;
+  token=null;own={};lists={};errs={};sel=null;
   $("np").value="";$("dpw").textContent="";$("mp").value="";$("users").textContent="";
   $("work").hidden=$("done").hidden=$("out").hidden=true;$("login").hidden=false;$("lerr").textContent=m||"";$("ps").value="";
 }
@@ -201,17 +204,20 @@ $("login").onsubmit=async function(e){
   finally{b.disabled=false}
 };
 async function load(base){var j=await call(base,{action:"list"});APPS.forEach(function(a){if(a.s===base)lists[a.k]=j.users.filter(function(u){return u.app===a.k})});delete errs[base]}
-async function loadMeter(){var j=await callMeter("admin_list");lists.meter=j.users.map(function(u){return{app:"meter",id:u.name,login:u.name,role:u.role,active:u.active,locked:u.role==="super"&&j.myRole!=="super",me:u.me}})}
+async function loadOwn(a,cred){
+  var j=await callOwn(a,cred,a.list);
+  lists[a.k]=j.users.map(function(u){return{app:a.k,id:u.name,login:u.name,role:u.role,active:a.k==="meter"?u.active:u.state==="active",locked:u.role==="super"&&j.myRole!=="super",me:a.k==="meter"?u.me:u.name===j.me}});
+}
 
 $("meter").onsubmit=async function(e){
-  e.preventDefault();meter={u:$("mu").value.trim(),p:$("mp").value};$("aerr").textContent="";
-  try{await loadMeter();$("mp").value=""}catch(x){meter=null;show();$("aerr").textContent=x.message;return}
-  show();
+  e.preventDefault();var a=app(),c={u:$("mu").value.trim(),p:$("mp").value},b=$("meter").querySelector("button");$("aerr").textContent="";b.disabled=$("app").disabled=true;
+  try{await loadOwn(a,c);own[a.k]=c;$("mp").value="";show()}catch(x){$("aerr").textContent=x.message}
+  finally{b.disabled=$("app").disabled=false}
 };
 function shown(u){return u.name||u.login}
 function show(){
   sel=null;var a=app();$("aerr").textContent=(a.s&&errs[a.s])||"";$("rerr").textContent="";
-  $("meter").hidden=!(a.k==="meter"&&!meter);$("pick").hidden=!lists[a.k];$("reset").hidden=true;$("q").value="";draw();
+  $("meter").hidden=!(a.x&&!own[a.k]);$("mp").value="";if(a.x){$("mhint").textContent="ל"+a.n+" יש שרת נפרד. צריך להיכנס אליו פעם אחת עם המשתמש שלך שם."}$("pick").hidden=!lists[a.k];$("reset").hidden=true;$("q").value="";draw();
 }
 function draw(){
   var box=$("users"),q=$("q").value.trim().toLowerCase();box.textContent="";
@@ -234,7 +240,7 @@ function choose(){
   }
   if(sel.login==="ai@menergy.co.il")t.push("החשבון הזה משמש את המשימות האוטומטיות. אחרי האיפוס הן ייעצרו עד שיתחברו מחדש עם הסיסמה החדשה.");
   if(a.k==="sightx"||a.k==="permito"){if(sel.login===email)t.push("זה החשבון שלך. תצטרך להיכנס מחדש עם הסיסמה החדשה.")}
-  if(sel.me)t.push("זה המשתמש שלך בחיבור מונים.");
+  if(sel.me)t.push("זה המשתמש שלך.");
   $("also").textContent=t.join(" ");$("also").hidden=!t.length;
   $("go").scrollIntoView({block:"nearest"});
 }
@@ -245,7 +251,7 @@ $("reset").onsubmit=async function(e){
   if(p.length<8){$("rerr").textContent=ERR.weak_password;return}
   $("go").disabled=$("app").disabled=true;$("users").inert=true;$("rerr").textContent="";
   try{
-    if(a.k==="meter"){await callMeter("admin_set_password",{name:u.id,newpass:p});if(u.me)meter.p=p;note="המשתמש נכנס מעכשיו עם הסיסמה הזו."}
+    if(a.x){await callOwn(a,own[a.k],a.reset,{name:u.id,newpass:p});if(u.me)own[a.k].p=p;note="המשתמש נכנס מעכשיו עם הסיסמה הזו."}
     else{
       var j=await call(a.s,{action:"reset",app:a.k,id:u.id,password:p});
       note=j.partial?"הסיסמה הוחלפה, אבל ניתוק המכשירים המחוברים נכשל. מכשיר שכבר מחובר עלול להישאר מחובר.":
