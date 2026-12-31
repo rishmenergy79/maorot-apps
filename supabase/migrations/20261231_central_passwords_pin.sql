@@ -2,7 +2,7 @@
 -- The code is an extra layer: the owner's sign-in is still required after it.
 -- The first code is NOT here (public repo). It is seeded once in the SQL editor:
 --   insert into public.cp_pin(hash) values (extensions.crypt('<code>', extensions.gen_salt('bf',10)));
--- Forgotten code: delete from public.cp_pin; and seed a new first code the same way.
+-- Forgotten code: delete from public.cp_pin where one; and seed a new first code the same way.
 begin;
 create table if not exists public.cp_pin (
   one boolean primary key default true check (one),
@@ -52,8 +52,8 @@ begin
     then return '{"error":"pin_expired"}'; end if;
   if coalesce(p_new,'') !~ '^[0-9]{6,12}$' or p_new ~ '^(.)\1*$' or extensions.crypt(p_new, c.hash) = c.hash
     then return '{"error":"pin_weak"}'; end if;
-  update public.cp_pin set hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10)), initial = false, set_at = now();
-  delete from public.cp_pin_tokens;
+  update public.cp_pin set hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10)), initial = false, set_at = now() where one;
+  delete from public.cp_pin_tokens where expires_at is not null;
   return jsonb_build_object('ok', true, 'pin', public.cp_pin_token(false));
 end $$;
 
