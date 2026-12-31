@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; connect-src https://yajugfebxmehsiegoutp.supabase.co https://gpbzqmcexkikozevnvob.supabase.co https://script.google.com https://script.googleusercontent.com">
+<title>איפוס סיסמאות — מאורות</title>
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+@font-face{font-family:Heebo;src:url(../hatzavot/fonts/heebo-he.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA;font-weight:100 900}
+@font-face{font-family:Heebo;src:url(../hatzavot/fonts/heebo-la.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F;font-weight:100 900}
+:root{--brand:#157fb8;--accent:#f7a81e;--ink:#1c2a33;--soft:#55656f;--line:#cfdde6;--bg:#f2f7fb;--tint:#e7f4fb;--bad:#b32f2f;--ok:#1b7a43}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Heebo,Arial,sans-serif}
+header{background:#fff;border-bottom:3px solid var(--accent);padding:12px 16px}
+header div{max-width:640px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header img{height:44px;display:block}
+main{max-width:640px;margin:auto;padding:20px 16px 60px}
+h1{font-size:24px;font-weight:800;margin:0 0 16px}
+label,.lbl{display:block;font-weight:700;margin:20px 0 6px}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+button{min-height:48px;padding:10px 16px;border:1px solid var(--line);border-radius:8px;background:#fff;font-weight:700;cursor:pointer}
+button.main{background:var(--brand);border-color:var(--brand);color:#fff;width:100%;margin-top:20px}
+button:disabled{opacity:.5;cursor:default}
+button.link{border:0;background:none;color:var(--brand);padding:8px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:4px 16px 20px}
+.users{border:1px solid var(--line);border-radius:8px;max-height:330px;overflow:auto;background:#fff}
+.users button{display:flex;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;justify-content:space-between;align-items:center;gap:10px;text-align:right;font-weight:400}
+.users button:last-child{border-bottom:0}
+.users button[aria-pressed=true]{background:var(--tint);box-shadow:inset -4px 0 0 var(--brand)}
+.users b{display:block;font-weight:700}.users small{color:var(--soft)}
+.users .r{color:var(--soft);font-size:14px;white-space:nowrap}
+.pw{display:flex;gap:8px}.pw input{direction:ltr;text-align:left;font-family:ui-monospace,Consolas,monospace;font-size:18px;flex:1;min-width:0}
+.note{background:#fff6e3;border-radius:8px;padding:10px 12px;margin-top:14px}
+.err{color:var(--bad);font-weight:700;margin-top:12px}
+.hint{color:var(--soft);font-size:15px;margin:6px 0 0}
+.done h2{color:var(--ok);font-size:20px;margin:16px 0 4px}
+.done dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:14px 0}.done dt{color:var(--soft)}.done dd{margin:0;font-weight:700}
+.done dd bdi{font-family:ui-monospace,Consolas,monospace;font-size:19px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+</style>
+</head>
+<body>
+<header><div><img src="../maorot-logo.png" alt="מאורות"><button class="link" id="out" hidden>יציאה</button></div></header>
+<main>
+<h1>איפוס סיסמאות</h1>
+
+<form class="panel" id="login">
+  <label for="em">מייל</label><input id="em" type="email" dir="ltr" autocomplete="username" required>
+  <label for="ps">סיסמה</label><input id="ps" type="password" dir="ltr" autocomplete="current-password" required>
+  <p class="hint">אותה כניסה כמו ב־RayOps. רק חשבון המנהל הראשי מורשה.</p>
+  <button class="main">כניסה</button><div class="err" id="lerr" role="alert"></div>
+</form>
+
+<section class="panel" id="work" hidden>
+  <label for="app">אפליקציה</label><select id="app"></select>
+  <div class="err" id="aerr" role="alert"></div>
+  <form id="meter" hidden>
+    <p class="hint">לחיבור מונים יש שרת נפרד. צריך להיכנס אליו פעם אחת עם המשתמש שלך שם.</p>
+    <label for="mu">שם משתמש בחיבור מונים</label><input id="mu" autocomplete="off" required>
+    <label for="mp">סיסמה בחיבור מונים</label><input id="mp" type="password" autocomplete="off" required>
+    <button class="main">התחברות</button>
+  </form>
+  <div id="pick" hidden>
+    <label for="q">משתמש</label><input id="q" type="search" placeholder="חיפוש לפי שם או מייל" autocomplete="off">
+    <div class="users" id="users" style="margin-top:8px"></div>
+  </div>
+  <form id="reset" hidden>
+    <label for="np">סיסמה חדשה</label>
+    <div class="pw"><input id="np" autocomplete="off" spellcheck="false" minlength="8" maxlength="72" required><button type="button" id="gen">סיסמה אחרת</button></div>
+    <div class="note" id="also" hidden></div>
+    <button class="main" id="go"></button><div class="err" id="rerr" role="alert"></div>
+  </form>
+</section>
+
+<section class="panel done" id="done" hidden tabindex="-1">
+  <h2>הסיסמה הוחלפה</h2><p class="hint" id="dnote"></p>
+  <dl><dt>אפליקציה</dt><dd id="dapp"></dd><dt>משתמש</dt><dd id="duser"></dd><dt>סיסמה</dt><dd><bdi dir="ltr" id="dpw"></bdi></dd></dl>
+  <p class="hint">הסיסמה מוצגת רק עכשיו. אי אפשר לראות אותה שוב אחרי היציאה מהמסך.</p>
+  <div class="row" style="margin-top:14px"><button id="cpw">העתקת הסיסמה</button><button id="cmsg">העתקת הודעה למשתמש</button></div>
+  <button class="main" id="again">איפוס נוסף</button>
+</section>
+</main>
+<script>
+(function(){
+"use strict";
+var HOME="https://yajugfebxmehsiegoutp.supabase.co", SX="https://gpbzqmcexkikozevnvob.supabase.co";
+var KEY="sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc"; // ציבורי
+var METER="https://script.google.com/macros/s/AKfycbwrs0JrbEA7bhTPdr7P93K5K4TmcMusHDflCc3QS6MSVpzPyBGB_My7h3OozaNWe_lpUg/exec";
+var HUB="https://rishmenergy79.github.io/maorot-apps/";
+var APPS=[
+ {k:"rayops",n:"RayOps",s:HOME,u:HUB+"hatzavot/"},
+ {k:"taom",n:"תיאום טכני",s:HOME,u:HUB+"taom-techni/"},
+ {k:"tofes",n:"טופס מרכז",s:HOME,u:"https://rishmenergy79.github.io/tofes-merkaz/"},
+ {k:"maintenance",n:"דוחות תחזוקה",s:HOME,u:HUB+"maintenance/"},
+ {k:"offgrid",n:"Off Grid",s:HOME,u:HUB+"off-grid/"},
+ {k:"borer",n:"הבורר",s:HOME,u:"https://ha-borer.netlify.app/"},
+ {k:"ata",n:"ATA GAMBA",s:HOME,u:"https://ata-gamba.netlify.app/"},
+ {k:"tasks",n:"מערכת משימות",s:HOME,u:"https://rishmenergy79.github.io/nadav-tasks/"},
+ {k:"sightx",n:"SightX",s:SX,u:"https://sightx.netlify.app/"},
+ {k:"permito",n:"Permito",s:SX,u:"https://rishmenergy79.github.io/permito/"},
+ {k:"meter",n:"חיבור מונים",u:"https://meter-connection.netlify.app/"}
+];
+var ROLE={manager:"מנהל",admin:"מנהל",super:"מנהל־על",master:"מנהל־על",office:"משרד",viewer:"צפייה",editor:"עריכה",field:"שטח",contractor:"קבלן",inspector:"בודק",tech:"טכנאי",monitor:"מוקדן",user:"משתמש"};
+var ERR={not_signed_in:"הכניסה פגה. היכנס שוב.",stale:"עברה חצי שעה מהכניסה. היכנס שוב.",not_allowed:"לחשבון הזה אין הרשאה לאפס סיסמאות.",weak_password:"הסיסמה צריכה להיות באורך 8 עד 72 תווים.",self:"זה החשבון שמנהל את האיפוסים, ולכן אי אפשר לאפס אותו מכאן.",inactive:"המשתמש חסום. צריך לשחרר אותו קודם באפליקציה.",not_found:"המשתמש לא נמצא. טען מחדש את הרשימה.",ata_check_failed:"ATA GAMBA לא קיבלה את הסיסמה החדשה, ולכן הוחזרה הסיסמה הקודמת. שום דבר לא השתנה.",reset_failed:"האיפוס נכשל והסיסמה לא הוחלפה. נסה שוב."};
+var $=function(i){return document.getElementById(i)};
+var token=null,email="",lists={},errs={},meter=null,sel=null;
+function el(t,x,c){var e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e}
+function app(){return APPS.filter(function(a){return a.k===$("app").value})[0]}
+function fail(code){var e=new Error(ERR[code]||"הפעולה נכשלה ("+code+").");e.code=code;return e}
+
+async function net(url,opt){try{return await fetch(url,opt)}catch(e){throw new Error("אין תקשורת עם השרת. בדוק את החיבור ונסה שוב.")}}
+async function call(base,body){
+  var r=await net(base+"/functions/v1/central-passwords",{method:"POST",headers:{"Content-Type":"application/json",apikey:KEY,Authorization:"Bearer "+token},body:JSON.stringify(body)});
+  var j=await r.json().catch(function(){return{}});
+  if(j.ok)return j;
+  if(j.error==="not_signed_in"||j.error==="stale")signOut(ERR[j.error]);
+  throw fail(j.error||r.status);
+}
+async function callMeter(action,more){
+  var r=await net(METER,{method:"POST",body:JSON.stringify(Object.assign({action:action,user:meter.u,pass:meter.p},more||{}))});
+  var j=await r.json().catch(function(){return{}});
+  if(!j.ok)throw new Error(j.error||"חיבור מונים לא ענה.");
+  return j;
+}
+
+// 12 תווים בלי תווים דומים (0/O, 1/l/I), מגנרטור קריפטוגרפי, בלי הטיה
+function gen(){
+  var A="abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789",lim=256-256%A.length;
+  for(;;){
+    var s="";
+    while(s.length<12){var b=crypto.getRandomValues(new Uint8Array(1))[0];if(b<lim)s+=A[b%A.length]}
+    if(/[a-z]/.test(s)&&/[A-Z]/.test(s)&&/\d/.test(s))return s.match(/.{4}/g).join("-");
+  }
+}
+
+function signOut(m){
+  token=null;meter=null;lists={};errs={};sel=null;
+  $("np").value="";$("dpw").textContent="";$("mp").value="";$("users").textContent="";
+  $("work").hidden=$("done").hidden=$("out").hidden=true;$("login").hidden=false;$("lerr").textContent=m||"";$("ps").value="";
+}
+$("out").onclick=function(){
+  if(token)fetch(HOME+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+token}}).catch(function(){});
+  signOut("");
+};
+$("login").onsubmit=async function(e){
+  e.preventDefault();var b=e.submitter||$("login").querySelector("button");b.disabled=true;$("lerr").textContent="";
+  try{
+    var r=await net(HOME+"/auth/v1/token?grant_type=password",{method:"POST",headers:{"Content-Type":"application/json",apikey:KEY},body:JSON.stringify({email:$("em").value.trim(),password:$("ps").value})});
+    var j=await r.json().catch(function(){return{}});
+    if(!j.access_token)throw new Error(r.status===429?"יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.":"המייל או הסיסמה שגויים.");
+    token=j.access_token;email=$("em").value.trim().toLowerCase();$("ps").value="";
+    await load(HOME);
+    try{await load(SX)}catch(x){errs[SX]=x.message}
+    if(!token)return;
+    $("login").hidden=true;$("work").hidden=$("out").hidden=false;show();
+  }catch(x){signOut(x.message)}
+  finally{b.disabled=false}
+};
+async function load(base){var j=await call(base,{action:"list"});APPS.forEach(function(a){if(a.s===base)lists[a.k]=j.users.filter(function(u){return u.app===a.k})});delete errs[base]}
+async function loadMeter(){var j=await callMeter("admin_list");lists.meter=j.users.map(function(u){return{app:"meter",id:u.name,login:u.name,role:u.role,active:u.active,locked:u.role==="super"&&j.myRole!=="super",me:u.me}})}
+
+$("meter").onsubmit=async function(e){
+  e.preventDefault();meter={u:$("mu").value.trim(),p:$("mp").value};$("aerr").textContent="";
+  try{await loadMeter();$("mp").value=""}catch(x){meter=null;show();$("aerr").textContent=x.message;return}
+  show();
+};
+function shown(u){return u.name||u.login}
+function show(){
+  sel=null;var a=app();$("aerr").textContent=(a.s&&errs[a.s])||"";$("rerr").textContent="";
+  $("meter").hidden=!(a.k==="meter"&&!meter);$("pick").hidden=!lists[a.k];$("reset").hidden=true;$("q").value="";draw();
+}
+function draw(){
+  var box=$("users"),q=$("q").value.trim().toLowerCase();box.textContent="";
+  var L=(lists[app().k]||[]).filter(function(u){return((u.name||"")+" "+u.login).toLowerCase().indexOf(q)>=0}).sort(function(x,y){return(y.active-x.active)||shown(x).localeCompare(shown(y),"he")});
+  if(!L.length)box.append(el("p",q?"אין משתמש שמתאים לחיפוש.":"אין משתמשים באפליקציה הזו.","hint")),box.firstChild.style.padding="8px 12px";
+  L.forEach(function(u){
+    var b=el("button");b.type="button";b.disabled=!u.active||!!u.locked;b.setAttribute("aria-pressed",String(u===sel));
+    var w=el("span");w.append(el("b",shown(u)));if(u.name){var s=el("small",u.login);s.dir="auto";w.append(s)}
+    b.append(w,el("span",u.active?(ROLE[u.role]||u.role):"חסום","r"));
+    b.onclick=function(){sel=u;draw();choose()};box.append(b);
+  });
+}
+$("q").oninput=draw;
+function choose(){
+  var a=app(),t=[];$("reset").hidden=false;$("rerr").textContent="";$("np").value=gen();
+  $("go").textContent="איפוס הסיסמה של "+shown(sel);
+  if(sel.uid){
+    var o=APPS.filter(function(x){return x.s===a.s&&x!==a&&(lists[x.k]||[]).some(function(u){return u.uid===sel.uid})}).map(function(x){return x.n});
+    if(o.length)t.push("אותו חשבון משמש גם ב"+(o.length>1?"אפליקציות ":"אפליקציה ")+o.join(", ")+". הסיסמה תוחלף גם שם.");
+  }
+  if(sel.login==="ai@menergy.co.il")t.push("החשבון הזה משמש את המשימות האוטומטיות. אחרי האיפוס הן ייעצרו עד שיתחברו מחדש עם הסיסמה החדשה.");
+  if(a.k==="sightx"||a.k==="permito"){if(sel.login===email)t.push("זה החשבון שלך. תצטרך להיכנס מחדש עם הסיסמה החדשה.")}
+  if(sel.me)t.push("זה המשתמש שלך בחיבור מונים.");
+  $("also").textContent=t.join(" ");$("also").hidden=!t.length;
+  $("go").scrollIntoView({block:"nearest"});
+}
+$("gen").onclick=function(){$("np").value=gen()};
+$("app").onchange=show;
+$("reset").onsubmit=async function(e){
+  e.preventDefault();var a=app(),u=sel,p=$("np").value,note;if(!u)return;
+  if(p.length<8){$("rerr").textContent=ERR.weak_password;return}
+  $("go").disabled=$("app").disabled=true;$("users").inert=true;$("rerr").textContent="";
+  try{
+    if(a.k==="meter"){await callMeter("admin_set_password",{name:u.id,newpass:p});if(u.me)meter.p=p;note="המשתמש נכנס מעכשיו עם הסיסמה הזו."}
+    else{
+      var j=await call(a.s,{action:"reset",app:a.k,id:u.id,password:p});
+      note=j.partial?"הסיסמה הוחלפה, אבל ניתוק המכשירים המחוברים נכשל. מכשיר שכבר מחובר עלול להישאר מחובר.":
+        j.forced?"בכניסה הבאה המשתמש יתבקש לבחור סיסמה אישית"+(a.s===HOME&&u.uid?" ב־RayOps.":"."):"המשתמש נכנס מעכשיו עם הסיסמה הזו.";
+    }
+    $("dapp").textContent=a.n;$("duser").textContent=shown(u)+(u.name?" ("+u.login+")":"");$("dpw").textContent=p;$("dnote").textContent=note;
+    $("cpw").onclick=function(){copy(p,this)};
+    $("cmsg").onclick=function(){copy("הסיסמה שלך ב"+(/^[A-Z]/i.test(a.n)?"־":"")+a.n+" אופסה.\nשם משתמש: "+u.login+"\nסיסמה: "+p+"\nכניסה: "+(u.login==="dror@menergy.co.il"&&a.k==="tasks"?"https://rishmenergy79.github.io/dror-tasks/":a.u),this)};
+    $("np").value="";$("work").hidden=true;$("done").hidden=false;$("done").focus();
+  }catch(x){$("rerr").textContent=x.message}
+  finally{$("go").disabled=$("app").disabled=false;$("users").inert=false}
+};
+function copy(t,b){var o=b.dataset.t||(b.dataset.t=b.textContent);navigator.clipboard.writeText(t).then(function(){b.textContent="הועתק"},function(){b.textContent="ההעתקה נכשלה"}).then(function(){setTimeout(function(){b.textContent=o},1800)})}
+$("again").onclick=function(){$("dpw").textContent="";$("cpw").onclick=$("cmsg").onclick=null;$("done").hidden=true;$("work").hidden=false;show()};
+APPS.forEach(function(a){var o=el("option",a.n);o.value=a.k;$("app").append(o)});
+})();
+</script>
+</body>
+</html>
