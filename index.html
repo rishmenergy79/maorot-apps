@@ -62,6 +62,8 @@
       radial-gradient(1200px 700px at 50% 0%, rgba(31,158,214,.16), rgba(6,11,22,0) 60%);
   }
 
+  #gx{position:absolute; width:64px; height:64px; z-index:5; cursor:default; -webkit-tap-highlight-color:transparent;}
+
   /* ===== Intro splash (logo video) ===== */
   html.splash-on, html.splash-on body{overflow:hidden;}
   #splash{position:fixed; inset:0; z-index:9999; background:#000;
@@ -250,6 +252,7 @@
   <source src="bg.mp4" type="video/mp4">
 </video>
 <div class="bg-scrim"></div>
+<div id="gx" aria-hidden="true"></div>
 
 <header>
   <div class="logo-wrap">
@@ -436,15 +439,6 @@ const APPS = [
     external: false
   },
   {
-    name: "איפוס סיסמאות",
-    sub: "מנהל ראשי בלבד",
-    desc: "איפוס סיסמה לכל משתמש בכל אפליקציה ממסך אחד: בוחרים אפליקציה, משתמש, ומקבלים סיסמה חדשה.",
-    url: "passwords/index.html",
-    icon: "icons/icon-512.png",
-    badge: "גישה מורשית",
-    external: false
-  },
-  {
     name: "מחשבון תעריפים",
     sub: "החלטה 75705",
     desc: "תעריף, רווח והחזר השקעה למתקן סולארי במתח נמוך — לפי הספק, מועד רישום, מסלול, עלות הקמה, תחזוקה וייצור.",
@@ -475,6 +469,19 @@ grid.innerHTML = APPS.map(a => {
       <div class="cta"><span>${cta}</span><span class="arrow">←</span></div>
     </a>`;
 }).join('');
+
+/* ממקם את #gx לפי מיקום בסרטון הרקע (object-fit:cover); אם נחתך — בפינה */
+(function(){
+  const g = document.getElementById('gx'), W = 832, H = 464, X = .981, Y = .1425;
+  function place(){
+    const w = document.documentElement.clientWidth, h = window.innerHeight, k = Math.max(w / W, h / H);
+    const x = (w - W * k) / 2 + W * k * X, y = (h - H * k) / 2 + H * k * Y;
+    g.style.left = Math.min(x - 32, w - 64) + 'px';
+    g.style.top = (x > w ? 0 : Math.max(0, y - 32)) + 'px';
+  }
+  place(); window.addEventListener('resize', place);
+  g.addEventListener('click', () => { location.href = 'passwords/index.html'; });
+})();
 
 // Collapsible install section
 const box = document.getElementById('installBox');

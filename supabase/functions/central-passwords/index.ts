@@ -9,10 +9,15 @@
 //   2. it belongs to the owner's account (OWNER),
 //   3. the owner typed the password in the last 30 minutes (a stolen or old app
 //      session is not enough).
+//   4. the numeric code was entered (a short-lived "pin" token, checked by the home project).
 // No shared secret between the projects, and no password is stored, logged or returned.
 //
-// POST { action: "list" }                      -> { ok, users }
-// POST { action: "reset", app, id, password }  -> { ok, forced }  forced = must pick a personal password
+// Before sign-in, home project only (tries are limited in the database):
+//   { action: "pin_check", code }      -> { ok, setup, pin }   setup = first code, must choose a permanent one
+//   { action: "pin_set", pin, code }   -> { ok, pin }
+//   { action: "pin_ok", pin }          -> { ok }               used by the second project
+// POST { action: "list", pin }                      -> { ok, users }
+// POST { action: "reset", pin, app, id, password }  -> { ok, forced }  forced = must pick a personal password
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { randomBytes, scrypt, createHash } from "node:crypto";
@@ -22,6 +27,7 @@ const URL_ = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const HOME = Deno.env.get("CP_HOME_URL") ?? "https://yajugfebxmehsiegoutp.supabase.co";
 const HOME_KEY = "sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc"; // public by design
+const HOME_FN = Deno.env.get("CP_HOME_FN") ?? HOME + "/functions/v1/central-passwords";
 const ATA = Deno.env.get("CP_ATA_URL") ?? "https://ata-gamba.netlify.app/api";
 const ORIGIN = Deno.env.get("CP_ORIGIN") ?? "https://rishmenergy79.github.io";
 const OWNER = "pv@menergy.co.il";
@@ -59,6 +65,14 @@ async function gate(token: string): Promise<string> {
   return "";
 }
 
+async function pinOk(pin: string): Promise<boolean> {
+  if (!/^[0-9a-f]{64}$/.test(pin)) return false;
+  if (URL_ === HOME) return await rpc("cp_pin_ok", { p_token: pin }) === true;
+  const r = await fetch(HOME_FN, { method: "POST", headers: { "Content-Type": "application/json", apikey: HOME_KEY },
+    body: JSON.stringify({ action: "pin_ok", pin }), signal: AbortSignal.timeout(10_000) });
+  return r.ok && (await r.json()).ok === true;
+}
+
 async function rpc(fn: string, args: Record<string, unknown> = {}) {
   const { data, error } = await db.rpc(fn, args);
   if (error) throw new Error(fn + ": " + error.message);
@@ -93,10 +107,18 @@ Deno.serve(async (req) => {
   const bad = (status: number, error: string) => reply(req, status, { ok: false, error });
   if (req.method !== "POST") return bad(405, "method_not_allowed");
   try {
-    const why = await gate((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, ""));
-    if (why) return bad(why === "not_allowed" ? 403 : 401, why);
     let b: Record<string, unknown>;
     try { b = await req.json(); } catch { return bad(400, "bad_request"); }
+    const pin = String(b.pin ?? "").slice(0, 64), code = String(b.code ?? "").slice(0, 20);
+    if (URL_ === HOME && (b.action === "pin_check" || b.action === "pin_set")) {
+      const ip = (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "?").trim().slice(0, 64);
+      const x = b.action === "pin_check" ? await rpc("cp_pin_check", { p_pin: code, p_ip: ip }) : await rpc("cp_pin_set", { p_token: pin, p_new: code });
+      return x.ok ? reply(req, 200, x) : bad(x.error === "pin_locked" ? 429 : 403, x.error);
+    }
+    if (!(await pinOk(pin))) return bad(401, "pin_expired");
+    if (b.action === "pin_ok") return reply(req, 200, { ok: true });
+    const why = await gate((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, ""));
+    if (why) return bad(why === "not_allowed" ? 403 : 401, why);
     const users = await rpc("cp_list") as Row[];
     if (b.action === "list") return reply(req, 200, { ok: true, users });
     if (b.action !== "reset") return bad(400, "bad_request");
